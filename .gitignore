@@ -2,6 +2,8 @@
 data/raw/*
 data/processed/*
 data/sample/*
+data/features/
+reports/*sample*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 

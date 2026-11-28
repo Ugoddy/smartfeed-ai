@@ -6,7 +6,8 @@ learning-to-rank model, served by a FastAPI service on AWS, with a live interact
 Trained on [MIND](https://msnews.github.io), Microsoft's public dataset of real news-feed
 impressions and clicks (50,000 users in the small version).
 
-> Status: **Phase 1 of 9 complete** (project setup, data pipeline, exploratory analysis).
+> Status: **Phase 2 of 9 complete**: data pipeline and analysis, leak-free features, and a
+> LightGBM LambdaRank model that beats every baseline on the held-out day.
 
 ---
 
@@ -44,7 +45,12 @@ pip install -e ".[notebook,dev]"
 python -m smartfeed.data.download --from-zip data/raw/MINDsmall_train.zip data/raw/MINDsmall_dev.zip
 python -m smartfeed.data.mind          # parse to Parquet in data/processed/
 jupyter lab notebooks/01_eda.ipynb     # on macOS you can also double-click start-jupyter.command
+
+python -m smartfeed.features.build     # leak-free features (~1 min)
+python -m smartfeed.models.ranker      # baselines + LambdaRank, report in reports/ (~5 min)
 ```
+
+On macOS, if `import lightgbm` fails with a `libomp` error, run `brew install libomp`.
 
 No data yet? `python -m smartfeed.data.sample` writes a small **synthetic** dataset in the same
 format so the code and tests run. It exists for testing only; don't report results from it.
@@ -70,16 +76,21 @@ to this repository.
 ```
 smartfeed-ai/
 ├── src/smartfeed/
-│   ├── config.py            # paths and dataset locations
-│   └── data/
-│       ├── download.py      # fetch + extract MIND (with mirror fallback)
-│       ├── mind.py          # parse TSVs → tidy tables → Parquet
-│       └── sample.py        # synthetic MIND-format data for tests/CI
+│   ├── config.py              # paths and dataset locations
+│   ├── data/
+│   │   ├── download.py        # fetch + extract MIND
+│   │   ├── mind.py            # parse TSVs → tidy tables → Parquet
+│   │   └── sample.py          # synthetic MIND-format data for tests/CI
+│   ├── features/build.py      # leak-free ranking features (earlier hours only)
+│   ├── evaluation/metrics.py  # AUC, MRR, nDCG@k per impression (MIND protocol)
+│   └── models/ranker.py       # baselines + LightGBM LambdaRank, time-aware training
 ├── notebooks/
-│   └── 01_eda.ipynb         # exploratory analysis
-├── tests/                   # pytest suite (runs on synthetic data, no download needed)
-├── data/                    # raw/ and processed/ (git-ignored)
-├── .github/workflows/ci.yml # lint + tests on every push
+│   ├── 01_eda.ipynb                     # exploratory analysis
+│   └── 02_features_and_ranking.ipynb    # features, baselines, model, segments
+├── reports/phase2_mind_small.json       # dev-day metrics + feature importance
+├── tests/                     # pytest: parsing, metrics vs MIND reference, leakage checks
+├── data/                      # raw/, processed/, features/ (git-ignored)
+├── .github/workflows/ci.yml   # lint, tests and an end-to-end smoke run on every push
 ├── pyproject.toml
 └── Makefile
 ```
@@ -89,8 +100,8 @@ smartfeed-ai/
 | # | Phase | Status |
 |---|---|---|
 | 1 | Project setup, data pipeline, EDA | ✅ |
-| 2 | Feature engineering (leak-free, time-aware) | ⏳ |
-| 3 | Baselines + LightGBM LambdaRank, evaluated with NDCG@5/10, MRR, AUC | ⏳ |
+| 2 | Leak-free features, baselines, LightGBM LambdaRank | ✅ |
+| 3 | Better text features (sentence embeddings), tuning, SHAP explanations | ⏳ |
 | 4 | FastAPI ranking service | ⏳ |
 | 5 | Live feed layer + Streamlit dashboard | ⏳ |
 | 6 | Docker + Docker Compose | ⏳ |
@@ -112,7 +123,28 @@ From `notebooks/01_eda.ipynb`, 156,965 training impressions and 5.8M candidate r
 - **Users are known by their history, not their ID.** 88% of dev-day users have no training
   impressions, but only 3% have an empty click history.
 
-## Results
+## Results (Phase 2)
 
-Model results will be added after Phase 3. Every number reported will come from the MIND dev
-split, compared against random, most-popular and most-recent baselines.
+Trained on Nov 9-14 (early stopping on Nov 14), evaluated on **Nov 15, the MIND-small dev day**:
+73,152 impressions the model never saw. Metrics are averaged per impression, as on the MIND
+leaderboard.
+
+| Ranker | AUC | MRR | nDCG@5 | nDCG@10 |
+|---|---|---|---|---|
+| Random | 0.5008 | 0.2189 | 0.2239 | 0.2868 |
+| Most recent | 0.5141 | 0.2143 | 0.2287 | 0.2915 |
+| Most popular (last 24 h) | 0.5683 | 0.2645 | 0.2855 | 0.3467 |
+| Text similarity to history | 0.5451 | 0.2484 | 0.2582 | 0.3234 |
+| Topic affinity | 0.6195 | 0.2892 | 0.3157 | 0.3766 |
+| Highest CTR (last 24 h), best baseline | 0.6444 | 0.3033 | 0.3310 | 0.3943 |
+| **LightGBM LambdaRank** (26 features, 191 trees) | **0.6992** | **0.3491** | **0.3848** | **0.4472** |
+
+- **+13.4% nDCG@10** over the best baseline, and AUC 0.70 against 0.64.
+- The model relies most on **subcategory, smoothed CTR and the user's subcategory affinity**.
+- **Cold-start users** (no click history) are the weak spot: AUC 0.63, against 0.70 for users
+  with history. That is the target for Phase 3.
+- The logged list position predicts clicks but is **excluded**, because it encodes Microsoft's
+  production ranker.
+
+The MIND leaderboard uses the MIND-large test set and large neural models, so its numbers are
+not directly comparable with these.

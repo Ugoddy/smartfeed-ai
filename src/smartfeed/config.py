@@ -15,7 +15,9 @@ DATA_DIR = Path(os.environ.get("SMARTFEED_DATA_DIR", PROJECT_ROOT / "data"))
 RAW_DIR = DATA_DIR / "raw"
 PROCESSED_DIR = DATA_DIR / "processed"
 SAMPLE_DIR = DATA_DIR / "sample"
+FEATURES_DIR = DATA_DIR / "features"
 MODELS_DIR = PROJECT_ROOT / "models"
+REPORTS_DIR = PROJECT_ROOT / "reports"
 
 # MIND-small: 50,000 sampled users, with a train split and a dev (validation) split.
 # The official site (msnews.github.io) now links to the Hugging Face copy. The old Azure

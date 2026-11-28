@@ -1,0 +1,220 @@
+{
+  "dataset": "mind_small",
+  "protocol": "fit Nov 9-13, early-stop on Nov 14, refit Nov 9-14, evaluate on dev Nov 15",
+  "trees": 191,
+  "params": {
+    "objective": "lambdarank",
+    "metric": "ndcg",
+    "eval_at": [
+      5,
+      10
+    ],
+    "learning_rate": 0.05,
+    "num_leaves": 63,
+    "min_data_in_leaf": 200,
+    "feature_fraction": 0.8,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambdarank_truncation_level": 20,
+    "verbose": -1,
+    "seed": 42
+  },
+  "dev_metrics": [
+    {
+      "model": "Random",
+      "auc": 0.5008,
+      "mrr": 0.2189,
+      "ndcg@5": 0.2239,
+      "ndcg@10": 0.2868,
+      "impressions": 73152
+    },
+    {
+      "model": "Most recent",
+      "auc": 0.5141,
+      "mrr": 0.2143,
+      "ndcg@5": 0.2287,
+      "ndcg@10": 0.2915,
+      "impressions": 73152
+    },
+    {
+      "model": "Most popular (all time)",
+      "auc": 0.5684,
+      "mrr": 0.2643,
+      "ndcg@5": 0.2856,
+      "ndcg@10": 0.3468,
+      "impressions": 73152
+    },
+    {
+      "model": "Most popular (last 24 h)",
+      "auc": 0.5683,
+      "mrr": 0.2645,
+      "ndcg@5": 0.2855,
+      "ndcg@10": 0.3467,
+      "impressions": 73152
+    },
+    {
+      "model": "Highest CTR (last 24 h)",
+      "auc": 0.6444,
+      "mrr": 0.3033,
+      "ndcg@5": 0.331,
+      "ndcg@10": 0.3943,
+      "impressions": 73152
+    },
+    {
+      "model": "Topic affinity",
+      "auc": 0.6195,
+      "mrr": 0.2892,
+      "ndcg@5": 0.3157,
+      "ndcg@10": 0.3766,
+      "impressions": 73152
+    },
+    {
+      "model": "Text similarity",
+      "auc": 0.5451,
+      "mrr": 0.2484,
+      "ndcg@5": 0.2582,
+      "ndcg@10": 0.3234,
+      "impressions": 73152
+    },
+    {
+      "model": "LightGBM LambdaRank",
+      "auc": 0.6992,
+      "mrr": 0.3491,
+      "ndcg@5": 0.3848,
+      "ndcg@10": 0.4472,
+      "impressions": 73152
+    }
+  ],
+  "feature_importance": [
+    {
+      "feature": "subcategory_code",
+      "gain": 304231.1909,
+      "share": 0.2387
+    },
+    {
+      "feature": "ctr_all",
+      "gain": 199685.7059,
+      "share": 0.1567
+    },
+    {
+      "feature": "subcat_affinity",
+      "gain": 117515.0025,
+      "share": 0.0922
+    },
+    {
+      "feature": "ctr_24h",
+      "gain": 112398.4163,
+      "share": 0.0882
+    },
+    {
+      "feature": "title_sim",
+      "gain": 87775.7256,
+      "share": 0.0689
+    },
+    {
+      "feature": "n_candidates",
+      "gain": 80630.6481,
+      "share": 0.0633
+    },
+    {
+      "feature": "cat_affinity",
+      "gain": 64579.8504,
+      "share": 0.0507
+    },
+    {
+      "feature": "imps_1h",
+      "gain": 40662.7964,
+      "share": 0.0319
+    },
+    {
+      "feature": "history_len",
+      "gain": 31808.4701,
+      "share": 0.025
+    },
+    {
+      "feature": "rank_title_sim",
+      "gain": 29581.5976,
+      "share": 0.0232
+    },
+    {
+      "feature": "imps_all",
+      "gain": 26689.6436,
+      "share": 0.0209
+    },
+    {
+      "feature": "abstract_words",
+      "gain": 26054.8249,
+      "share": 0.0204
+    },
+    {
+      "feature": "imps_24h",
+      "gain": 22811.7584,
+      "share": 0.0179
+    },
+    {
+      "feature": "age_hours",
+      "gain": 22208.8417,
+      "share": 0.0174
+    },
+    {
+      "feature": "category_code",
+      "gain": 19040.2242,
+      "share": 0.0149
+    },
+    {
+      "feature": "rank_age",
+      "gain": 13900.1663,
+      "share": 0.0109
+    },
+    {
+      "feature": "rank_clicks_24h",
+      "gain": 11347.2372,
+      "share": 0.0089
+    },
+    {
+      "feature": "title_words",
+      "gain": 9922.7046,
+      "share": 0.0078
+    },
+    {
+      "feature": "clicks_1h",
+      "gain": 9746.8698,
+      "share": 0.0076
+    },
+    {
+      "feature": "clicks_all",
+      "gain": 9585.4643,
+      "share": 0.0075
+    },
+    {
+      "feature": "clicks_24h",
+      "gain": 9235.1664,
+      "share": 0.0072
+    },
+    {
+      "feature": "history_pop",
+      "gain": 8498.116,
+      "share": 0.0067
+    },
+    {
+      "feature": "hour",
+      "gain": 6900.7499,
+      "share": 0.0054
+    },
+    {
+      "feature": "title_entities",
+      "gain": 4945.2646,
+      "share": 0.0039
+    },
+    {
+      "feature": "user_n_categories",
+      "gain": 2653.8796,
+      "share": 0.0021
+    },
+    {
+      "feature": "in_history",
+      "gain": 2131.8171,
+      "share": 0.0017
+    }
+  ]
+}

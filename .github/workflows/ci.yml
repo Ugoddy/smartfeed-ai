@@ -28,7 +28,11 @@ jobs:
           ruff format --check .
       - name: Unit tests
         run: pytest
-      - name: Notebook smoke test (synthetic data)
+      - name: Pipeline + notebook smoke test (synthetic data)
         run: |
           python -m smartfeed.data.sample
+          python -m smartfeed.data.mind --sample
+          python -m smartfeed.features.build --sample
+          python -m smartfeed.models.ranker --sample --max-rounds 50
           jupyter nbconvert --to notebook --execute notebooks/01_eda.ipynb --output-dir /tmp
+          jupyter nbconvert --to notebook --execute notebooks/02_features_and_ranking.ipynb --output-dir /tmp
