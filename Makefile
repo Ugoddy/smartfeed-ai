@@ -1,7 +1,7 @@
-.PHONY: install data sample process features train test lint format eda
+.PHONY: install data sample process features train serve test lint format eda
 
 install:
-	pip install -e ".[notebook,dev]"
+	pip install -e ".[notebook,api,dev]"
 
 data:            ## download MIND-small and convert to Parquet
 	python -m smartfeed.data.download
@@ -14,8 +14,11 @@ sample:          ## synthetic MIND-format data for quick experiments
 features:        ## build leak-free ranking features
 	python -m smartfeed.features.build
 
-train:           ## baselines + LightGBM LambdaRank, report in reports/
-	python -m smartfeed.models.ranker
+train:           ## Phase 3 model: new features + tuning, report in reports/
+	python -m smartfeed.models.ranker --phase 3
+
+serve:           ## ranking API on http://localhost:8000 (docs at /docs)
+	uvicorn smartfeed.serving.api:app --port 8000
 
 test:
 	pytest

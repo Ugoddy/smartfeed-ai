@@ -6,8 +6,9 @@ learning-to-rank model, served by a FastAPI service on AWS, with a live interact
 Trained on [MIND](https://msnews.github.io), Microsoft's public dataset of real news-feed
 impressions and clicks (50,000 users in the small version).
 
-> Status: **Phase 2 of 9 complete**: data pipeline and analysis, leak-free features, and a
-> LightGBM LambdaRank model that beats every baseline on the held-out day.
+> Status: **Phase 4 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
+> model that beats every baseline on the held-out day, SHAP explanations, and a FastAPI ranking
+> service whose features are tested to match training exactly.
 
 ---
 
@@ -33,7 +34,7 @@ MIND impressions ──► notebooks (EDA, features, training) ──► LightGB
 ```bash
 git clone <your-repo-url> smartfeed-ai && cd smartfeed-ai
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[notebook,dev]"
+pip install -e ".[notebook,api,dev]"
 ```
 
 **Get the data.** MIND is hosted on Hugging Face as a gated dataset. Sign in at
@@ -46,9 +47,16 @@ python -m smartfeed.data.download --from-zip data/raw/MINDsmall_train.zip data/r
 python -m smartfeed.data.mind          # parse to Parquet in data/processed/
 jupyter lab notebooks/01_eda.ipynb     # on macOS you can also double-click start-jupyter.command
 
-python -m smartfeed.features.build     # leak-free features (~1 min)
-python -m smartfeed.models.ranker      # baselines + LambdaRank, report in reports/ (~5 min)
+python -m smartfeed.features.build             # leak-free features (~1 min)
+python -m smartfeed.models.ranker --phase 2     # baselines + LambdaRank (~5 min)
+python -m smartfeed.models.ranker --phase 3     # feature-group selection on 2 days (~35 min)
+
+pip install -e ".[api]"
+uvicorn smartfeed.serving.api:app --port 8000   # then open http://localhost:8000/docs
 ```
+
+Entity embeddings (`entity_embedding.vec`) come inside the MIND zips and are picked up
+automatically.
 
 On macOS, if `import lightgbm` fails with a `libomp` error, run `brew install libomp`.
 
@@ -77,20 +85,23 @@ to this repository.
 smartfeed-ai/
 ├── src/smartfeed/
 │   ├── config.py              # paths and dataset locations
-│   ├── data/
-│   │   ├── download.py        # fetch + extract MIND
-│   │   ├── mind.py            # parse TSVs → tidy tables → Parquet
-│   │   └── sample.py          # synthetic MIND-format data for tests/CI
-│   ├── features/build.py      # leak-free ranking features (earlier hours only)
+│   ├── data/                  # download, parse MIND → Parquet, synthetic sample
+│   ├── features/build.py      # leak-free features (earlier hours only) + serving state
 │   ├── evaluation/metrics.py  # AUC, MRR, nDCG@k per impression (MIND protocol)
-│   └── models/ranker.py       # baselines + LightGBM LambdaRank, time-aware training
+│   ├── models/
+│   │   ├── ranker.py          # baselines, LambdaRank, two-day feature selection, tuning
+│   │   └── explain.py         # SHAP contributions and plain-English reasons
+│   └── serving/
+│       ├── online.py          # features for one request, same formulas as training
+│       ├── service.py         # model + live state + metrics
+│       └── api.py             # FastAPI app
 ├── notebooks/
-│   ├── 01_eda.ipynb                     # exploratory analysis
-│   └── 02_features_and_ranking.ipynb    # features, baselines, model, segments
-├── reports/phase2_mind_small.json       # dev-day metrics + feature importance
-├── tests/                     # pytest: parsing, metrics vs MIND reference, leakage checks
-├── data/                      # raw/, processed/, features/ (git-ignored)
-├── .github/workflows/ci.yml   # lint, tests and an end-to-end smoke run on every push
+│   ├── 01_eda.ipynb
+│   ├── 02_features_and_ranking.ipynb
+│   └── 03_better_features_tuning_explanations.ipynb
+├── reports/                   # metrics, ablation and SHAP summaries (JSON)
+├── tests/                     # parsing, metrics vs MIND reference, leakage, serving parity, API
+├── .github/workflows/ci.yml   # lint, tests, end-to-end pipeline, notebooks, API smoke test
 ├── pyproject.toml
 └── Makefile
 ```
@@ -101,8 +112,8 @@ smartfeed-ai/
 |---|---|---|
 | 1 | Project setup, data pipeline, EDA | ✅ |
 | 2 | Leak-free features, baselines, LightGBM LambdaRank | ✅ |
-| 3 | Better text features (sentence embeddings), tuning, SHAP explanations | ⏳ |
-| 4 | FastAPI ranking service | ⏳ |
+| 3 | Entity + trending features, two-day validation, tuning, SHAP explanations | ✅ |
+| 4 | FastAPI ranking service with live popularity and explanations | ✅ |
 | 5 | Live feed layer + Streamlit dashboard | ⏳ |
 | 6 | Docker + Docker Compose | ⏳ |
 | 7 | CI/CD with GitHub Actions (AWS via OIDC, no stored keys) | ⏳ |
@@ -148,3 +159,52 @@ leaderboard.
 
 The MIND leaderboard uses the MIND-large test set and large neural models, so its numbers are
 not directly comparable with these.
+
+## Phase 3: what didn't work, and what I learned
+
+Two new feature groups were tried: **trending topics** (24 h click rates of a category and
+subcategory) and **entities** (people, places and organisations in the headline, with MIND's
+pretrained 100-d knowledge-graph embeddings).
+
+1. **First attempt:** all seven new features plus a random search over eight settings, scored on
+   Nov 14. It won on Nov 14 (nDCG@10 0.4254 vs 0.4218) but lost on the dev day.
+2. **Stricter check:** each feature group was tested on **two** validation days (Nov 13 and Nov 14,
+   each model fit on the days before). Entities helped on both days; trending topics helped on one
+   and hurt on the other, so they were dropped. Tuning gains (~0.002) were within day-to-day noise.
+3. **Result on the dev day, looked at once:** the selected 29-feature model scores nDCG@10 0.4442
+   and AUC 0.6954, still slightly below Phase 2. A paired bootstrap over the 73,152 dev
+   impressions puts the difference at **−0.0031 nDCG@10 (95% CI −0.0041 to −0.0020)**.
+
+**Decision: the API serves the Phase 2 model.** Its dev score was measured once, before any
+Phase 3 work, so it is still an honest estimate. Gains of a few thousandths on earlier days did
+not survive one day of drift. Notebook 03 has the full story, including SHAP explanations of the
+served model, whose strongest signals are the article's click rate so far, its sub-topic, and
+whether the user reads that topic.
+
+## Phase 4: the ranking API
+
+```bash
+uvicorn smartfeed.serving.api:app --port 8000
+```
+
+| endpoint | what it does |
+|---|---|
+| `POST /rank` | ranks candidate articles for a user; `explain=true` adds the top 3 SHAP reasons per article |
+| `POST /events` | reports shown/clicked outcomes; popularity features update live |
+| `GET /articles/{id}` | article details and live popularity |
+| `GET /health`, `/model`, `/metrics` | status, model details and dev metrics, latency percentiles |
+
+```bash
+curl -X POST localhost:8000/rank -H 'Content-Type: application/json' -d '{
+  "user_id": "U46210", "candidates": ["N55689", "N35729", "N33632"], "explain": true }'
+```
+
+New articles (for example live headlines) can be ranked by sending their title and category;
+users without a stored history can send one, or get cold-start ranking.
+
+- **No training/serving skew:** a test replays logged impressions in time order through the API's
+  feature code and requires every one of the 33 features to equal the training value; on real
+  dev feeds the API's scores equal the offline model's to 5 decimal places.
+- **Speed:** loads in about 2 s; median 14 ms and p95 32 ms per ranking request with
+  explanations (measured on a 2-core cloud machine).
+

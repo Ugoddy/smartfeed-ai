@@ -1,0 +1,72 @@
+[
+  {
+    "validation_day":"2019-11-13",
+    "features":"phase 2",
+    "n_features":26,
+    "trees":184,
+    "ndcg@10":0.4358502309
+  },
+  {
+    "validation_day":"2019-11-13",
+    "features":"all",
+    "n_features":33,
+    "trees":203,
+    "ndcg@10":0.4413172454
+  },
+  {
+    "validation_day":"2019-11-13",
+    "features":"minus trending topics",
+    "n_features":29,
+    "trees":128,
+    "ndcg@10":0.4392867069
+  },
+  {
+    "validation_day":"2019-11-13",
+    "features":"minus entities",
+    "n_features":30,
+    "trees":154,
+    "ndcg@10":0.4356817191
+  },
+  {
+    "validation_day":"2019-11-13",
+    "features":"phase 2 + trending CTR only",
+    "n_features":29,
+    "trees":106,
+    "ndcg@10":0.4339050212
+  },
+  {
+    "validation_day":"2019-11-14",
+    "features":"phase 2",
+    "n_features":26,
+    "trees":191,
+    "ndcg@10":0.421842977
+  },
+  {
+    "validation_day":"2019-11-14",
+    "features":"all",
+    "n_features":33,
+    "trees":166,
+    "ndcg@10":0.4234137479
+  },
+  {
+    "validation_day":"2019-11-14",
+    "features":"minus trending topics",
+    "n_features":29,
+    "trees":202,
+    "ndcg@10":0.4242987379
+  },
+  {
+    "validation_day":"2019-11-14",
+    "features":"minus entities",
+    "n_features":30,
+    "trees":259,
+    "ndcg@10":0.422233376
+  },
+  {
+    "validation_day":"2019-11-14",
+    "features":"phase 2 + trending CTR only",
+    "n_features":29,
+    "trees":177,
+    "ndcg@10":0.4213401427
+  }
+]

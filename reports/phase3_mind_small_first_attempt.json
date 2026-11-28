@@ -1,0 +1,573 @@
+{
+  "dataset": "mind_small",
+  "protocol": "fit Nov 9-13, tune + early-stop on Nov 14, refit Nov 9-14, evaluate on dev Nov 15",
+  "selected": "tuned",
+  "trees": 308,
+  "params": {
+    "objective": "lambdarank",
+    "metric": "ndcg",
+    "eval_at": [
+      5,
+      10
+    ],
+    "learning_rate": 0.03,
+    "num_leaves": 127,
+    "min_data_in_leaf": 1000,
+    "feature_fraction": 0.7,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambdarank_truncation_level": 40,
+    "lambda_l2": 10.0,
+    "verbose": -1,
+    "seed": 42
+  },
+  "features": [
+    "category_code",
+    "subcategory_code",
+    "title_words",
+    "abstract_words",
+    "title_entities",
+    "imps_all",
+    "clicks_all",
+    "ctr_all",
+    "imps_24h",
+    "clicks_24h",
+    "ctr_24h",
+    "imps_1h",
+    "clicks_1h",
+    "age_hours",
+    "history_pop",
+    "history_len",
+    "user_n_categories",
+    "cat_affinity",
+    "subcat_affinity",
+    "title_sim",
+    "in_history",
+    "hour",
+    "n_candidates",
+    "rank_clicks_24h",
+    "rank_age",
+    "rank_title_sim",
+    "cat_ctr_24h",
+    "subcat_ctr_24h",
+    "subcat_imps_24h",
+    "n_entities",
+    "entity_overlap",
+    "entity_sim",
+    "rank_ctr_24h"
+  ],
+  "tuning_trials": [
+    {
+      "trial": 4,
+      "num_leaves": 127,
+      "min_data_in_leaf": 1000,
+      "feature_fraction": 0.7,
+      "lambda_l2": 10.0,
+      "lambdarank_truncation_level": 40,
+      "learning_rate": 0.03,
+      "trees": 308,
+      "valid_ndcg@10": 0.4254,
+      "seconds": 274
+    },
+    {
+      "trial": 2,
+      "num_leaves": 31,
+      "min_data_in_leaf": 50,
+      "feature_fraction": 0.6,
+      "lambda_l2": 10.0,
+      "lambdarank_truncation_level": 20,
+      "learning_rate": 0.08,
+      "trees": 176,
+      "valid_ndcg@10": 0.4241,
+      "seconds": 148
+    },
+    {
+      "trial": 3,
+      "num_leaves": 127,
+      "min_data_in_leaf": 500,
+      "feature_fraction": 0.9,
+      "lambda_l2": 10.0,
+      "lambdarank_truncation_level": 20,
+      "learning_rate": 0.05,
+      "trees": 169,
+      "valid_ndcg@10": 0.4238,
+      "seconds": 145
+    },
+    {
+      "trial": 0,
+      "num_leaves": 63,
+      "min_data_in_leaf": 200,
+      "feature_fraction": 0.8,
+      "lambda_l2": 0.0,
+      "lambdarank_truncation_level": 20,
+      "learning_rate": 0.05,
+      "trees": 166,
+      "valid_ndcg@10": 0.4234,
+      "seconds": 144
+    },
+    {
+      "trial": 5,
+      "num_leaves": 63,
+      "min_data_in_leaf": 1000,
+      "feature_fraction": 0.8,
+      "lambda_l2": 0.0,
+      "lambdarank_truncation_level": 40,
+      "learning_rate": 0.08,
+      "trees": 106,
+      "valid_ndcg@10": 0.4221,
+      "seconds": 95
+    },
+    {
+      "trial": 7,
+      "num_leaves": 31,
+      "min_data_in_leaf": 100,
+      "feature_fraction": 0.7,
+      "lambda_l2": 1.0,
+      "lambdarank_truncation_level": 20,
+      "learning_rate": 0.03,
+      "trees": 227,
+      "valid_ndcg@10": 0.4217,
+      "seconds": 171
+    },
+    {
+      "trial": 1,
+      "num_leaves": 255,
+      "min_data_in_leaf": 500,
+      "feature_fraction": 0.8,
+      "lambda_l2": 0.0,
+      "lambdarank_truncation_level": 10,
+      "learning_rate": 0.03,
+      "trees": 123,
+      "valid_ndcg@10": 0.4217,
+      "seconds": 131
+    },
+    {
+      "trial": 6,
+      "num_leaves": 255,
+      "min_data_in_leaf": 50,
+      "feature_fraction": 0.6,
+      "lambda_l2": 10.0,
+      "lambdarank_truncation_level": 10,
+      "learning_rate": 0.05,
+      "trees": 105,
+      "valid_ndcg@10": 0.4212,
+      "seconds": 100
+    }
+  ],
+  "dev_metrics": [
+    {
+      "model": "Random",
+      "auc": 0.5008,
+      "mrr": 0.2189,
+      "ndcg@5": 0.2239,
+      "ndcg@10": 0.2868,
+      "impressions": 73152
+    },
+    {
+      "model": "Most recent",
+      "auc": 0.5141,
+      "mrr": 0.2143,
+      "ndcg@5": 0.2287,
+      "ndcg@10": 0.2915,
+      "impressions": 73152
+    },
+    {
+      "model": "Most popular (all time)",
+      "auc": 0.5684,
+      "mrr": 0.2643,
+      "ndcg@5": 0.2856,
+      "ndcg@10": 0.3468,
+      "impressions": 73152
+    },
+    {
+      "model": "Most popular (last 24 h)",
+      "auc": 0.5683,
+      "mrr": 0.2645,
+      "ndcg@5": 0.2855,
+      "ndcg@10": 0.3467,
+      "impressions": 73152
+    },
+    {
+      "model": "Highest CTR (last 24 h)",
+      "auc": 0.6444,
+      "mrr": 0.3033,
+      "ndcg@5": 0.331,
+      "ndcg@10": 0.3943,
+      "impressions": 73152
+    },
+    {
+      "model": "Topic affinity",
+      "auc": 0.6195,
+      "mrr": 0.2892,
+      "ndcg@5": 0.3157,
+      "ndcg@10": 0.3766,
+      "impressions": 73152
+    },
+    {
+      "model": "Text similarity",
+      "auc": 0.5451,
+      "mrr": 0.2484,
+      "ndcg@5": 0.2582,
+      "ndcg@10": 0.3234,
+      "impressions": 73152
+    },
+    {
+      "model": "Phase 2 model",
+      "auc": 0.6992,
+      "mrr": 0.3491,
+      "ndcg@5": 0.3848,
+      "ndcg@10": 0.4472,
+      "impressions": 73152
+    },
+    {
+      "model": "Phase 3 features, default settings",
+      "auc": 0.6896,
+      "mrr": 0.3429,
+      "ndcg@5": 0.3795,
+      "ndcg@10": 0.4416,
+      "impressions": 73152
+    },
+    {
+      "model": "Phase 3 features, tuned",
+      "auc": 0.6921,
+      "mrr": 0.344,
+      "ndcg@5": 0.3812,
+      "ndcg@10": 0.4436,
+      "impressions": 73152
+    }
+  ],
+  "feature_importance": [
+    {
+      "feature": "subcategory_code",
+      "gain": 592823.2632,
+      "share": 0.227
+    },
+    {
+      "feature": "ctr_all",
+      "gain": 232952.8575,
+      "share": 0.0892
+    },
+    {
+      "feature": "subcat_affinity",
+      "gain": 224576.5055,
+      "share": 0.086
+    },
+    {
+      "feature": "rank_ctr_24h",
+      "gain": 211156.8776,
+      "share": 0.0809
+    },
+    {
+      "feature": "ctr_24h",
+      "gain": 158721.8831,
+      "share": 0.0608
+    },
+    {
+      "feature": "n_candidates",
+      "gain": 141292.8064,
+      "share": 0.0541
+    },
+    {
+      "feature": "title_sim",
+      "gain": 138445.8804,
+      "share": 0.053
+    },
+    {
+      "feature": "cat_affinity",
+      "gain": 115613.8043,
+      "share": 0.0443
+    },
+    {
+      "feature": "rank_title_sim",
+      "gain": 76588.2312,
+      "share": 0.0293
+    },
+    {
+      "feature": "imps_1h",
+      "gain": 73583.7897,
+      "share": 0.0282
+    },
+    {
+      "feature": "entity_sim",
+      "gain": 59873.6672,
+      "share": 0.0229
+    },
+    {
+      "feature": "history_len",
+      "gain": 53370.0843,
+      "share": 0.0204
+    },
+    {
+      "feature": "abstract_words",
+      "gain": 48210.3678,
+      "share": 0.0185
+    },
+    {
+      "feature": "entity_overlap",
+      "gain": 47072.005,
+      "share": 0.018
+    },
+    {
+      "feature": "imps_24h",
+      "gain": 40367.9964,
+      "share": 0.0155
+    },
+    {
+      "feature": "age_hours",
+      "gain": 40202.6623,
+      "share": 0.0154
+    },
+    {
+      "feature": "category_code",
+      "gain": 36753.0366,
+      "share": 0.0141
+    },
+    {
+      "feature": "imps_all",
+      "gain": 35123.1378,
+      "share": 0.0134
+    },
+    {
+      "feature": "subcat_imps_24h",
+      "gain": 32681.6738,
+      "share": 0.0125
+    },
+    {
+      "feature": "rank_age",
+      "gain": 30738.661,
+      "share": 0.0118
+    },
+    {
+      "feature": "subcat_ctr_24h",
+      "gain": 26921.9171,
+      "share": 0.0103
+    },
+    {
+      "feature": "rank_clicks_24h",
+      "gain": 26575.2965,
+      "share": 0.0102
+    },
+    {
+      "feature": "cat_ctr_24h",
+      "gain": 24499.9112,
+      "share": 0.0094
+    },
+    {
+      "feature": "clicks_all",
+      "gain": 23534.0371,
+      "share": 0.009
+    },
+    {
+      "feature": "clicks_1h",
+      "gain": 23238.5184,
+      "share": 0.0089
+    },
+    {
+      "feature": "title_words",
+      "gain": 19340.4669,
+      "share": 0.0074
+    },
+    {
+      "feature": "clicks_24h",
+      "gain": 15392.3454,
+      "share": 0.0059
+    },
+    {
+      "feature": "hour",
+      "gain": 14585.2446,
+      "share": 0.0056
+    },
+    {
+      "feature": "n_entities",
+      "gain": 13508.2142,
+      "share": 0.0052
+    },
+    {
+      "feature": "history_pop",
+      "gain": 12948.9776,
+      "share": 0.005
+    },
+    {
+      "feature": "user_n_categories",
+      "gain": 10023.6731,
+      "share": 0.0038
+    },
+    {
+      "feature": "title_entities",
+      "gain": 7381.1148,
+      "share": 0.0028
+    },
+    {
+      "feature": "in_history",
+      "gain": 3438.541,
+      "share": 0.0013
+    }
+  ],
+  "shap_mean_abs": [
+    {
+      "feature": "ctr_all",
+      "mean_abs_shap": 0.2435,
+      "label": "click rate so far"
+    },
+    {
+      "feature": "subcategory_code",
+      "mean_abs_shap": 0.1681,
+      "label": "sub-topic"
+    },
+    {
+      "feature": "cat_affinity",
+      "mean_abs_shap": 0.1591,
+      "label": "user reads this topic"
+    },
+    {
+      "feature": "subcat_affinity",
+      "mean_abs_shap": 0.14682,
+      "label": "user reads this sub-topic"
+    },
+    {
+      "feature": "title_sim",
+      "mean_abs_shap": 0.1313,
+      "label": "similar to what the user read"
+    },
+    {
+      "feature": "imps_1h",
+      "mean_abs_shap": 0.10035,
+      "label": "times shown in last hour"
+    },
+    {
+      "feature": "history_len",
+      "mean_abs_shap": 0.07996,
+      "label": "user's reading history size"
+    },
+    {
+      "feature": "ctr_24h",
+      "mean_abs_shap": 0.07753,
+      "label": "click rate in last 24 h"
+    },
+    {
+      "feature": "rank_ctr_24h",
+      "mean_abs_shap": 0.07712,
+      "label": "higher click rate than others in feed"
+    },
+    {
+      "feature": "entity_sim",
+      "mean_abs_shap": 0.04756,
+      "label": "related to people/places the user follows"
+    },
+    {
+      "feature": "n_candidates",
+      "mean_abs_shap": 0.03848,
+      "label": "feed size"
+    },
+    {
+      "feature": "entity_overlap",
+      "mean_abs_shap": 0.03456,
+      "label": "mentions people/places the user read about"
+    },
+    {
+      "feature": "abstract_words",
+      "mean_abs_shap": 0.03282,
+      "label": "summary length"
+    },
+    {
+      "feature": "rank_title_sim",
+      "mean_abs_shap": 0.0313,
+      "label": "closer to user's interests than others in feed"
+    },
+    {
+      "feature": "category_code",
+      "mean_abs_shap": 0.01993,
+      "label": "topic"
+    },
+    {
+      "feature": "clicks_1h",
+      "mean_abs_shap": 0.017,
+      "label": "clicks in last hour"
+    },
+    {
+      "feature": "subcat_imps_24h",
+      "mean_abs_shap": 0.0122,
+      "label": "sub-topic volume in last 24 h"
+    },
+    {
+      "feature": "imps_24h",
+      "mean_abs_shap": 0.01081,
+      "label": "times shown in last 24 h"
+    },
+    {
+      "feature": "age_hours",
+      "mean_abs_shap": 0.01057,
+      "label": "article age"
+    },
+    {
+      "feature": "imps_all",
+      "mean_abs_shap": 0.01023,
+      "label": "times shown so far"
+    },
+    {
+      "feature": "user_n_categories",
+      "mean_abs_shap": 0.01004,
+      "label": "user's topic variety"
+    },
+    {
+      "feature": "subcat_ctr_24h",
+      "mean_abs_shap": 0.00776,
+      "label": "sub-topic trending (24 h click rate)"
+    },
+    {
+      "feature": "history_pop",
+      "mean_abs_shap": 0.00761,
+      "label": "popularity in past reading"
+    },
+    {
+      "feature": "clicks_all",
+      "mean_abs_shap": 0.00746,
+      "label": "clicks so far"
+    },
+    {
+      "feature": "rank_clicks_24h",
+      "mean_abs_shap": 0.00723,
+      "label": "more clicked than others in feed"
+    },
+    {
+      "feature": "cat_ctr_24h",
+      "mean_abs_shap": 0.00651,
+      "label": "topic trending (24 h click rate)"
+    },
+    {
+      "feature": "clicks_24h",
+      "mean_abs_shap": 0.00631,
+      "label": "clicks in last 24 h"
+    },
+    {
+      "feature": "title_words",
+      "mean_abs_shap": 0.00577,
+      "label": "headline length"
+    },
+    {
+      "feature": "rank_age",
+      "mean_abs_shap": 0.00569,
+      "label": "older than others in feed"
+    },
+    {
+      "feature": "n_entities",
+      "mean_abs_shap": 0.00476,
+      "label": "number of named entities"
+    },
+    {
+      "feature": "hour",
+      "mean_abs_shap": 0.00472,
+      "label": "time of day"
+    },
+    {
+      "feature": "title_entities",
+      "mean_abs_shap": 0.00434,
+      "label": "named people/places in headline"
+    },
+    {
+      "feature": "in_history",
+      "mean_abs_shap": 0.00015,
+      "label": "user already read it"
+    }
+  ]
+}

@@ -21,7 +21,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install
-        run: pip install -e ".[notebook,dev]"
+        run: pip install -e ".[notebook,api,dev]"
       - name: Lint
         run: |
           ruff check .
@@ -33,6 +33,17 @@ jobs:
           python -m smartfeed.data.sample
           python -m smartfeed.data.mind --sample
           python -m smartfeed.features.build --sample
-          python -m smartfeed.models.ranker --sample --max-rounds 50
+          python -m smartfeed.models.ranker --phase 2 --sample --max-rounds 50
+          python -m smartfeed.models.ranker --phase 3 --sample --max-rounds 50 --rerun-ablation
           jupyter nbconvert --to notebook --execute notebooks/01_eda.ipynb --output-dir /tmp
           jupyter nbconvert --to notebook --execute notebooks/02_features_and_ranking.ipynb --output-dir /tmp
+          jupyter nbconvert --to notebook --execute notebooks/03_better_features_tuning_explanations.ipynb --output-dir /tmp
+      - name: API smoke test (synthetic data)
+        run: |
+          SMARTFEED_ARTIFACTS=models/feature_artifacts_sample.joblib \
+          SMARTFEED_MODEL=models/lambdarank_sample_phase2.txt \
+          SMARTFEED_REPORT=reports/phase2_sample.json \
+          uvicorn smartfeed.serving.api:app --port 8000 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -sf -X POST localhost:8000/rank -H 'Content-Type: application/json' \
+            -d '{"candidates": ["N100010", "N100020", "N100030"], "explain": true}'
