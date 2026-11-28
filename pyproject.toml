@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smartfeed"
+version = "0.1.0"
+description = "SmartFeed AI: an end-to-end news feed ranking system built on the Microsoft MIND dataset."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.1",
+    "numpy>=1.26",
+    "pyarrow>=14",
+    "requests>=2.31",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+notebook = [
+    "jupyterlab>=4",
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+]
+dev = [
+    "pytest>=8",
+    "ruff>=0.4",
+    "nbformat>=5.9",
+    "nbconvert>=7",
+    "ipykernel>=6",
+]
+
+[project.scripts]
+smartfeed-download = "smartfeed.data.download:main"
+smartfeed-sample = "smartfeed.data.sample:main"
+smartfeed-process = "smartfeed.data.mind:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["SIM905"]
