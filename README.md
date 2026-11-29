@@ -6,9 +6,10 @@ learning-to-rank model, served by a FastAPI service on AWS, with a live interact
 Trained on [MIND](https://msnews.github.io), Microsoft's public dataset of real news-feed
 impressions and clicks (50,000 users in the small version).
 
-> Status: **Phase 4 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
-> model that beats every baseline on the held-out day, SHAP explanations, and a FastAPI ranking
-> service whose features are tested to match training exactly.
+> Status: **Phase 5 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
+> model that beats every baseline on the held-out day, SHAP explanations, a FastAPI ranking
+> service whose features are tested to match training exactly, and a Streamlit dashboard that
+> ranks **live Bluesky posts** and replays real MIND traffic with live metrics.
 
 ---
 
@@ -34,7 +35,7 @@ MIND impressions ──► notebooks (EDA, features, training) ──► LightGB
 ```bash
 git clone <your-repo-url> smartfeed-ai && cd smartfeed-ai
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[notebook,api,dev]"
+pip install -e ".[notebook,api,live,dashboard,dev]"
 ```
 
 **Get the data.** MIND is hosted on Hugging Face as a gated dataset. Sign in at
@@ -53,6 +54,10 @@ python -m smartfeed.models.ranker --phase 3     # feature-group selection on 2 d
 
 pip install -e ".[api]"
 uvicorn smartfeed.serving.api:app --port 8000   # then open http://localhost:8000/docs
+
+python -m smartfeed.live.classifier             # topic labels for live posts (a few minutes)
+python -m smartfeed.live.replay --build         # the dev-day replay file
+streamlit run dashboard/app.py                  # with the API running; or start-demo.command
 ```
 
 Entity embeddings (`entity_embedding.vec`) come inside the MIND zips and are picked up
@@ -91,10 +96,15 @@ smartfeed-ai/
 │   ├── models/
 │   │   ├── ranker.py          # baselines, LambdaRank, two-day feature selection, tuning
 │   │   └── explain.py         # SHAP contributions and plain-English reasons
-│   └── serving/
-│       ├── online.py          # features for one request, same formulas as training
-│       ├── service.py         # model + live state + metrics
-│       └── api.py             # FastAPI app
+│   ├── serving/
+│   │   ├── online.py          # features for one request, same formulas as training
+│   │   ├── service.py         # model + live state + metrics
+│   │   └── api.py             # FastAPI app
+│   └── live/
+│       ├── bluesky.py         # Jetstream consumer, filters, demo reader personas
+│       ├── classifier.py      # TF-IDF topic classifier (MIND categories) for live posts
+│       └── replay.py          # replays the MIND dev day through the service, live metrics
+├── dashboard/app.py           # Streamlit dashboard (talks only to the API)
 ├── notebooks/
 │   ├── 01_eda.ipynb
 │   ├── 02_features_and_ranking.ipynb
@@ -114,7 +124,7 @@ smartfeed-ai/
 | 2 | Leak-free features, baselines, LightGBM LambdaRank | ✅ |
 | 3 | Entity + trending features, two-day validation, tuning, SHAP explanations | ✅ |
 | 4 | FastAPI ranking service with live popularity and explanations | ✅ |
-| 5 | Live feed layer + Streamlit dashboard | ⏳ |
+| 5 | Live feed layer + Streamlit dashboard | ✅ |
 | 6 | Docker + Docker Compose | ⏳ |
 | 7 | CI/CD with GitHub Actions (AWS via OIDC, no stored keys) | ⏳ |
 | 8 | AWS deployment (ECR, ECS Fargate, S3, CloudWatch) with cost controls | ⏳ |
@@ -207,4 +217,47 @@ users without a stored history can send one, or get cold-start ranking.
   dev feeds the API's scores equal the offline model's to 5 decimal places.
 - **Speed:** loads in about 2 s; median 14 ms and p95 32 ms per ranking request with
   explanations (measured on a 2-core cloud machine).
+
+## Phase 5: live feed and dashboard
+
+On macOS, double-click **`start-demo.command`**: it starts the API and opens the dashboard at
+http://localhost:8501. The dashboard has three tabs.
+
+**🔴 Live now (Bluesky).** The API reads Bluesky's public
+[Jetstream](https://github.com/bluesky-social/jetstream) firehose (no account or key needed).
+It keeps original English posts that look like news, labels each with a MIND topic, adds it to
+the ranking service as a new article, and counts its likes as clicks. Pick a reader (sports fan,
+markets, entertainment, lifestyle, news, or a brand-new visitor) and the model ranks the last
+hour of posts for them, with the top reasons for each position.
+
+- Filters, in order: replies, non-English, self-labelled content (e.g. adult), a blocked-word
+  list, fewer than 8 words, backfilled posts older than an hour, and topic-classifier confidence
+  below 0.5. The dashboard shows how many posts each filter removed.
+- The topic classifier (TF-IDF + logistic regression, trained on 65k MIND articles) gets the
+  category right for **76%** of held-out articles (majority class: 31%), and **85%** when it is
+  confident (≥ 0.5), which is 79% of articles.
+- **This tab is a demo, not a result.** The model learned from MIND news clicks; Bluesky gives
+  no impression data, so nothing here can be scored. Other platforms (X, Instagram, TikTok,
+  Facebook) don't offer a free public stream, which is why Bluesky is used.
+
+**📈 Model performance (MIND replay).** This is the measured part. Every one of the 73,152 feeds
+shown on the MIND dev day (Nov 15, 2019) is replayed in time order: the service ranks the feed
+with only what it has seen so far, the real clicks are revealed and scored, and the outcomes are
+fed back so popularity features update for later feeds. A *most popular in the last 24 h*
+ranking is scored on the same feeds. A test checks that a full replay reproduces the offline
+evaluation, so the numbers you watch build up are the real ones. Over the first 4,000 feeds the
+model reaches AUC 0.708 against 0.595 for the popularity ranking (nDCG@10 0.489 vs 0.365).
+
+**⚙️ Model & API.** Model details, the offline comparison with every baseline, what the model
+relies on, and live API latency.
+
+| endpoint | what it does |
+|---|---|
+| `GET /live/feed?persona=…` | the latest Bluesky posts ranked for a demo reader |
+| `GET /live/stats`, `/live/personas` | stream status, filter counts, topic mix; reader profiles |
+| `POST /replay/start`, `/replay/stop` | replay the dev day (`speed` in feeds per second) |
+| `GET /replay/status`, `/replay/recent` | live model-vs-baseline metrics; latest feeds and clicks |
+
+`SMARTFEED_BLUESKY=0` turns the stream off. The dashboard only calls the API
+(`SMARTFEED_API_URL`), so it can be hosted separately from it.
 

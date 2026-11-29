@@ -17,13 +17,27 @@ Endpoints:
     POST /rank              rank candidate articles for a user (optionally with reasons)
     POST /events            report what was shown and clicked (updates live popularity)
     GET  /articles/{id}     article details and live popularity
+
+Live layer (Phase 5):
+    GET  /live/personas     demo readers and their topics
+    GET  /live/feed         latest Bluesky posts ranked for a persona (demo, not measured)
+    GET  /live/stats        Bluesky stream status and filter counts
+    POST /replay/start      replay the MIND dev day through the service
+    POST /replay/stop
+    GET  /replay/status     replay progress and live model-vs-baseline metrics
+    GET  /replay/recent     the last few replayed feeds with their real clicks
+
+    SMARTFEED_BLUESKY=0 turns the Bluesky stream off (it is on by default).
 """
 
 from __future__ import annotations
 
+import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
@@ -85,6 +99,11 @@ class RankResponse(BaseModel):
     latency_ms: float
 
 
+class ReplayRequest(BaseModel):
+    speed: float = Field(25.0, gt=0, le=2000, description="feeds per second")
+    limit: int | None = Field(None, ge=1, description="stop after this many feeds")
+
+
 class Event(BaseModel):
     news_id: str
     time: datetime
@@ -113,14 +132,53 @@ def load_service() -> RankingService:
     )
 
 
+log = logging.getLogger("smartfeed.api")
+
+
+def start_live_layer(app: FastAPI, bluesky: bool) -> None:
+    """Attach the MIND replay runner and (optionally) the Bluesky consumer, if their files exist."""
+    import joblib
+    import pandas as pd
+
+    from smartfeed.live.bluesky import BlueskyConsumer, LiveStore, build_personas
+    from smartfeed.live.classifier import classifier_path
+    from smartfeed.live.replay import ReplayRunner, replay_path
+
+    service = app.state.service
+    name = os.environ.get("SMARTFEED_DATASET", "mind_small")
+    app.state.personas = build_personas(service.online)
+    app.state.replay = None
+    rp = Path(os.environ.get("SMARTFEED_REPLAY", replay_path(name)))
+    if rp.exists():
+        app.state.replay = ReplayRunner(service, pd.read_parquet(rp))
+    app.state.live_store = LiveStore()
+    app.state.consumer = None
+    cp = Path(os.environ.get("SMARTFEED_CLASSIFIER", classifier_path(name)))
+    if bluesky and cp.exists():
+        app.state.consumer = BlueskyConsumer(service, joblib.load(cp), app.state.live_store)
+        app.state.consumer.start()
+    elif bluesky:
+        log.warning("topic classifier %s missing: Bluesky stream not started", cp)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if getattr(app.state, "service", None) is None:
         app.state.service = load_service()
+    if getattr(app.state, "live", False):
+        start_live_layer(app, app.state.bluesky)
     yield
+    consumer = getattr(app.state, "consumer", None)
+    if consumer is not None:
+        consumer.stop()
+    runner = getattr(app.state, "replay", None)
+    if runner is not None:
+        runner.stop()
 
 
-def create_app(service: RankingService | None = None) -> FastAPI:
+def create_app(
+    service: RankingService | None = None, live: bool = True, bluesky: bool = True
+) -> FastAPI:
     app = FastAPI(
         title="SmartFeed AI ranking API",
         version=__version__,
@@ -128,6 +186,8 @@ def create_app(service: RankingService | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.service = service
+    app.state.live = live
+    app.state.bluesky = bluesky
 
     def svc(request: Request) -> RankingService:
         return request.app.state.service
@@ -177,7 +237,101 @@ def create_app(service: RankingService | None = None) -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"unknown article {news_id}") from exc
 
+    # ------------------------------------------------------------- live layer
+    def _runner(request: Request):
+        runner = getattr(request.app.state, "replay", None)
+        if runner is None:
+            raise HTTPException(
+                503, "replay file missing: run python -m smartfeed.live.replay --build"
+            )
+        return runner
+
+    @app.post("/replay/start")
+    def replay_start(body: ReplayRequest, request: Request) -> dict:
+        return _runner(request).start(body.speed, body.limit)
+
+    @app.post("/replay/stop")
+    def replay_stop(request: Request) -> dict:
+        return _runner(request).stop()
+
+    @app.get("/replay/status")
+    def replay_status(request: Request) -> dict:
+        return _runner(request).status()
+
+    @app.get("/replay/recent")
+    def replay_recent(request: Request, n: int = 5) -> list[dict]:
+        return _runner(request).recent_feeds(min(max(n, 1), 10))
+
+    @app.get("/live/personas")
+    def live_personas(request: Request) -> dict:
+        from smartfeed.live.bluesky import PERSONAS
+
+        personas = getattr(request.app.state, "personas", {})
+        return {
+            name: {"topics": PERSONAS.get(name, []), "history_size": len(h)}
+            for name, h in personas.items()
+        }
+
+    @app.get("/live/stats")
+    def live_stats(request: Request) -> dict:
+        store = getattr(request.app.state, "live_store", None)
+        if store is None:
+            raise HTTPException(503, "live layer not running")
+        stats = store.stats()
+        stats["stream_enabled"] = getattr(request.app.state, "consumer", None) is not None
+        return stats
+
+    @app.get("/live/feed")
+    def live_feed(
+        request: Request,
+        persona: str = "Sports fan",
+        k: int = 20,
+        explain: bool = True,
+        max_age_min: float = 180,
+    ) -> dict:
+        store = getattr(request.app.state, "live_store", None)
+        personas = getattr(request.app.state, "personas", {})
+        if store is None:
+            raise HTTPException(503, "live layer not running")
+        if persona not in personas:
+            raise HTTPException(404, f"unknown persona {persona!r}")
+        service = svc(request)
+        posts = [p for p in store.recent(300, max_age_min) if p.uri in service.online.news_pos]
+        base = {
+            "persona": persona,
+            "note": "Live Bluesky posts ranked by a model trained on "
+            "MIND news clicks: a demo, not a measured result. Likes count as clicks.",
+        }
+        if not posts:
+            return {**base, "candidates": 0, "items": []}
+        res = service.rank(
+            [Candidate(p.uri) for p in posts],
+            history=personas[persona],
+            time_ns=time.time_ns(),
+            explain=explain,
+            top_k=min(max(k, 1), 100),
+        )
+        by_uri = {p.uri: p for p in posts}
+        now = time.time_ns()
+        items = []
+        for it in res["items"]:
+            p = by_uri[it["news_id"]]
+            items.append(
+                {
+                    **it,
+                    "title": None,
+                    "text": p.text,
+                    "url": p.url,
+                    "likes": p.likes,
+                    "confidence": p.confidence,
+                    "category": p.category,
+                    "subcategory": p.subcategory,
+                    "age_minutes": round((now - p.created_ns) / 6e10, 1),
+                }
+            )
+        return {**base, "candidates": len(posts), "latency_ms": res["latency_ms"], "items": items}
+
     return app
 
 
-app = create_app()
+app = create_app(bluesky=os.environ.get("SMARTFEED_BLUESKY", "1") != "0")

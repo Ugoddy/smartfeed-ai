@@ -99,13 +99,12 @@ class RankingService:
         if top_k:
             order = order[:top_k]
         reasons = explain_rows(self.model, X.iloc[order]) if explain else None
-        meta = self.online.meta
         items = []
         for r, i in enumerate(order):
             nid = ids[i]
             item = {"news_id": nid, "rank": r + 1, "score": round(float(scores[i]), 5)}
-            if meta is not None and nid in meta.index:
-                m = meta.loc[nid]
+            m = self.online.meta_for(nid)
+            if m is not None:
                 item.update(title=m["title"], category=m["category"], subcategory=m["subcategory"])
             if reasons is not None:
                 item["reasons"] = reasons[r]
@@ -138,6 +137,43 @@ class RankingService:
             "clock": None if clock is None else pd.Timestamp(clock).isoformat(),
         }
 
+    def register_live_article(
+        self,
+        news_id: str,
+        title: str,
+        category: str,
+        subcategory: str,
+        first_seen_ns: int | None = None,
+    ) -> None:
+        with self._lock:
+            self.online.register_article(
+                news_id,
+                title,
+                category=category,
+                subcategory=subcategory,
+                live=True,
+                first_seen_ns=first_seen_ns,
+            )
+            self.articles_registered += 1
+
+    def rewind(self, start_ns: int, end_ns: int) -> None:
+        with self._lock:
+            self.online.rewind(start_ns, end_ns)
+
+    def popularity_24h(self, news_ids: list[str], time_ns: int) -> np.ndarray:
+        """Clicks in the 24 h before ``time_ns`` (the 'most popular' baseline score)."""
+        hour = int(time_ns) // NS_PER_HOUR
+        with self._lock:
+            return np.array(
+                [
+                    self.online.news_counter.windows(self.online.news_pos[n], hour)[3]
+                    if n in self.online.news_pos
+                    else 0
+                    for n in news_ids
+                ],
+                dtype=float,
+            )
+
     def article(self, news_id: str) -> dict:
         on = self.online
         if news_id not in on.news_pos:
@@ -152,8 +188,9 @@ class RankingService:
             "impressions_24h": i24,
             "clicks_24h": c24,
         }
-        if on.meta is not None and news_id in on.meta.index:
-            out.update(on.meta.loc[news_id].to_dict())
+        m = on.meta_for(news_id)
+        if m is not None:
+            out.update(m)
         return out
 
     # ------------------------------------------------------------------ info
@@ -175,7 +212,7 @@ class RankingService:
             "trees": self.model.num_trees(),
             "features": self.model.feature_name(),
         }
-        for key in ("protocol", "selected", "params", "dev_metrics"):
+        for key in ("protocol", "selected", "params", "dev_metrics", "feature_importance"):
             if key in self.report:
                 info[key] = self.report[key]
         return info

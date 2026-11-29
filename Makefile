@@ -1,7 +1,7 @@
-.PHONY: install data sample process features train serve test lint format eda
+.PHONY: install data sample process features train serve live dashboard demo test lint format eda
 
 install:
-	pip install -e ".[notebook,api,dev]"
+	pip install -e ".[notebook,api,live,dashboard,dev]"
 
 data:            ## download MIND-small and convert to Parquet
 	python -m smartfeed.data.download
@@ -19,6 +19,16 @@ train:           ## Phase 3 model: new features + tuning, report in reports/
 
 serve:           ## ranking API on http://localhost:8000 (docs at /docs)
 	uvicorn smartfeed.serving.api:app --port 8000
+
+live:            ## topic classifier for Bluesky posts + MIND replay file
+	python -m smartfeed.live.classifier
+	python -m smartfeed.live.replay --build
+
+dashboard:       ## Streamlit dashboard (needs the API running)
+	streamlit run dashboard/app.py
+
+demo:            ## API + dashboard together
+	./start-demo.command
 
 test:
 	pytest

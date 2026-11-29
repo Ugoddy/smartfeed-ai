@@ -8,29 +8,10 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from smartfeed.data.mind import load_split
-from smartfeed.data.sample import make_sample
-from smartfeed.features.build import FEATURES, build_features
-from smartfeed.models.ranker import train_ranker
+from smartfeed.features.build import FEATURES
 from smartfeed.serving.api import create_app
 from smartfeed.serving.online import OnlineFeatures
 from smartfeed.serving.service import RankingService
-
-
-@pytest.fixture(scope="module")
-def built(tmp_path_factory):
-    root = tmp_path_factory.mktemp("serving")
-    paths = make_sample(
-        root, n_users=300, n_news=600, n_train_impressions=1500, n_dev_impressions=300
-    )
-    table, artifacts = build_features(load_split(paths["train"]), load_split(paths["dev"]))
-    art_path = root / "artifacts.joblib"
-    joblib.dump(artifacts, art_path)
-    train = table[table["split"] == "train"].drop(columns="split")
-    model = train_ranker(train, FEATURES, max_rounds=20).model
-    model_path = root / "model.txt"
-    model.save_model(str(model_path))
-    return table, art_path, model_path
 
 
 def test_online_features_match_training_exactly(built) -> None:
@@ -57,7 +38,7 @@ def test_online_features_match_training_exactly(built) -> None:
 def client(built):
     _, art_path, model_path = built
     service = RankingService(art_path, model_path)
-    with TestClient(create_app(service)) as c:
+    with TestClient(create_app(service, bluesky=False)) as c:
         yield c, service
 
 

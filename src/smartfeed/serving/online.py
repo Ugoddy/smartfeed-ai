@@ -15,7 +15,7 @@ State that changes while the service runs:
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -70,6 +70,15 @@ class HourlyCounter:
         for k, h, i, c in zip(keys, hours, imps, clicks, strict=True):
             self.add(int(k), int(h), int(i), int(c))
 
+    def drop(self, key: int) -> None:
+        self._data.pop(key, None)
+
+    def drop_hours(self, lo: int, hi: int) -> None:
+        """Remove all counts in hours lo..hi (inclusive) for every key."""
+        for hours in self._data.values():
+            for h in [h for h in hours if lo <= h <= hi]:
+                del hours[h]
+
     def windows(self, key: int, hour: int) -> tuple[int, int, int, int, int, int]:
         """(imps_all, clicks_all, imps_24h, clicks_24h, imps_1h, clicks_1h) before ``hour``."""
         ia = ca = i24 = c24 = i1 = c1 = 0
@@ -101,7 +110,7 @@ class UserProfile:
 class OnlineFeatures:
     """Feature builder plus the live state it needs."""
 
-    def __init__(self, art: FeatureArtifacts, warm: bool = True) -> None:
+    def __init__(self, art: FeatureArtifacts, warm: bool = True, max_live: int = 20_000) -> None:
         if art.news_ids is None:
             raise ValueError("artifacts have no serving state; rebuild features (Phase 3+)")
         self.art = art
@@ -122,6 +131,10 @@ class OnlineFeatures:
         self.sub_counter = HourlyCounter()
         self.first_seen = np.full(len(self.news_pos), -1, dtype="int64")
         self.clock_ns: int | None = None
+        self.n = len(self.ids)  # rows in use (arrays may have spare capacity)
+        self.max_live = max_live
+        self.live_slots: deque[int] = deque()
+        self.extra_meta: dict[str, dict] = {}
         if warm:
             self._warm_start()
 
@@ -132,7 +145,7 @@ class OnlineFeatures:
         for name, counter in (("cat", self.cat_counter), ("subcat", self.sub_counter)):
             t = self.art.topic_hourly[name]
             counter.load(t["code"], t["hb"], t["imps"], t["clicks"])
-        self.first_seen = self.art.first_seen_ns.copy()
+        self.first_seen[: len(self.art.first_seen_ns)] = self.art.first_seen_ns
         if len(h):
             self.clock_ns = int((h["hb"].max() + 1) * NS_PER_HOUR - 1)
 
@@ -156,6 +169,25 @@ class OnlineFeatures:
             ok += 1
         return ok, unknown
 
+    def _grow(self, need: int) -> None:
+        """Make room for ``need`` rows, growing arrays in chunks (amortised O(1) per article)."""
+        cap = len(self.static)
+        if need <= cap:
+            return
+        new_cap = max(need, int(cap * 1.25) + 1024)
+
+        def grow(a: np.ndarray, fill=0):
+            out = np.full((new_cap, *a.shape[1:]), fill, dtype=a.dtype)
+            out[: len(a)] = a
+            return out
+
+        self.static = grow(self.static)
+        self.cat_codes = grow(self.cat_codes, -1)
+        self.sub_codes = grow(self.sub_codes, -1)
+        self.text_emb = grow(self.text_emb)
+        self.entity_vec = grow(self.entity_vec)
+        self.first_seen = grow(self.first_seen, -1)
+
     def register_article(
         self,
         news_id: str,
@@ -164,8 +196,14 @@ class OnlineFeatures:
         category: str = "",
         subcategory: str = "",
         entities: list[str] | None = None,
+        live: bool = False,
+        first_seen_ns: int | None = None,
     ) -> int:
-        """Add a new article (for example a live headline) so it can be ranked."""
+        """Add a new article (for example a live headline or post) so it can be ranked.
+
+        ``live=True`` articles live in a recycled pool of ``max_live`` slots: when the pool is
+        full the oldest live article is forgotten, so a long-running stream uses bounded memory.
+        """
         if news_id in self.news_pos:
             return self.news_pos[news_id]
         art = self.art
@@ -185,25 +223,60 @@ class OnlineFeatures:
         static_row = np.append(static[STATIC_COLUMNS].to_numpy("float32")[0], 0.0)  # pop = 0
         text = (title + " " + abstract).lower()
         emb = normalize(art.svd.transform(art.vectorizer.transform([text]))).astype("float32")
-        ent = np.zeros((1, self.entity_vec.shape[1]), dtype="float32")
+        ent = np.zeros(self.entity_vec.shape[1], dtype="float32")
         if art.entity_vectors is not None and entities:
             ids, vecs = art.entity_vectors
             pos = ids.get_indexer(entities)
             if (pos >= 0).any():
-                ent = normalize(vecs[pos[pos >= 0]].sum(axis=0, keepdims=True)).astype("float32")
-        i = len(self.ids)
-        self.ids.append(news_id)
+                ent = normalize(vecs[pos[pos >= 0]].sum(axis=0, keepdims=True))[0]
+
+        if live and len(self.live_slots) >= self.max_live:
+            i = self.live_slots.popleft()  # recycle the oldest live slot
+            old = self.ids[i]
+            self.news_pos.pop(old, None)
+            self.extra_meta.pop(old, None)
+            self.news_counter.drop(i)
+        else:
+            i = self.n
+            self._grow(i + 1)
+            self.ids.append(news_id)
+            self.entity_lists.append([])
+            self.n += 1
+        if live:
+            self.live_slots.append(i)
+        self.ids[i] = news_id
         self.news_pos[news_id] = i
-        self.static = np.vstack([self.static, static_row])
-        self.cat_codes = np.append(self.cat_codes, static_row[0]).astype("int64")
-        self.sub_codes = np.append(self.sub_codes, static_row[1]).astype("int64")
-        self.text_emb = np.vstack([self.text_emb, emb[:, : self.text_emb.shape[1]]])
-        self.entity_vec = np.vstack([self.entity_vec, ent[:, : self.entity_vec.shape[1]]])
-        self.entity_lists.append(entities)
-        self.first_seen = np.append(self.first_seen, -1)
-        if self.meta is not None:
-            self.meta.loc[news_id] = [category, subcategory, title, abstract]
+        self.static[i] = static_row
+        self.cat_codes[i] = int(static_row[0])
+        self.sub_codes[i] = int(static_row[1])
+        self.text_emb[i] = emb[0, : self.text_emb.shape[1]]
+        self.entity_vec[i] = ent[: self.entity_vec.shape[1]]
+        self.entity_lists[i] = entities
+        self.first_seen[i] = -1 if first_seen_ns is None else int(first_seen_ns)
+        self.extra_meta[news_id] = {
+            "category": category,
+            "subcategory": subcategory,
+            "title": title,
+            "abstract": abstract,
+        }
         return i
+
+    def meta_for(self, news_id: str) -> dict | None:
+        if news_id in self.extra_meta:
+            return self.extra_meta[news_id]
+        if self.meta is not None and news_id in self.meta.index:
+            return self.meta.loc[news_id].to_dict()
+        return None
+
+    def rewind(self, start_ns: int, end_ns: int) -> None:
+        """Forget logged activity in [start, end] so it can be replayed event by event."""
+        lo, hi = start_ns // NS_PER_HOUR, end_ns // NS_PER_HOUR
+        for counter in (self.news_counter, self.cat_counter, self.sub_counter):
+            counter.drop_hours(lo, hi)
+        base = len(self.art.news_ids)
+        fs = self.first_seen[:base]
+        fs[(fs >= start_ns) & (fs <= end_ns)] = -1
+        self.clock_ns = start_ns
 
     # --------------------------------------------------------------- features
     def user_profile(self, user_id: str | None = None, history: list[str] | None = None):
@@ -227,15 +300,16 @@ class OnlineFeatures:
         row = normalize(
             sparse.csr_matrix(
                 (np.ones(n, dtype="float32"), (np.zeros(n, dtype="int64"), idx)),
-                shape=(1, len(self.ids)),
+                shape=(1, self.n),
             ),
             norm="l1",
         )
-        cat_share = (np.bincount(self.cat_codes[idx], minlength=self.n_cat) / n).astype("float32")
-        sub_share = (np.bincount(self.sub_codes[idx], minlength=self.n_sub) / n).astype("float32")
-        text = normalize(row @ self.text_emb)[0].astype("float32")
+        cats, subs = self.cat_codes[idx], self.sub_codes[idx]
+        cat_share = (np.bincount(cats[cats >= 0], minlength=self.n_cat) / n).astype("float32")
+        sub_share = (np.bincount(subs[subs >= 0], minlength=self.n_sub) / n).astype("float32")
+        text = normalize(row @ self.text_emb[: self.n])[0].astype("float32")
         ents = {e for i in idx for e in self.entity_lists[i]}
-        ent_vec = normalize(row @ self.entity_vec)[0].astype("float32")
+        ent_vec = normalize(row @ self.entity_vec[: self.n])[0].astype("float32")
         return UserProfile(n, cat_share, sub_share, text, ents, ent_vec, {self.ids[i] for i in idx})
 
     def features(self, profile: UserProfile, candidates: list[str], time_ns: int) -> pd.DataFrame:

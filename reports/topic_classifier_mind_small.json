@@ -1,0 +1,11 @@
+{
+  "train_articles": 52187,
+  "test_articles": 13047,
+  "categories": 15,
+  "subcategory_classes": 108,
+  "category_accuracy": 0.7646,
+  "subcategory_accuracy": 0.6076,
+  "share_with_confidence_ge_0.5": 0.7938,
+  "category_accuracy_when_confidence_ge_0.5": 0.8519,
+  "majority_class_accuracy": 0.3072
+}
