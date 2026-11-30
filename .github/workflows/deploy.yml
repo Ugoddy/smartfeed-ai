@@ -1,0 +1,68 @@
+name: Build and push image
+
+# After CI passes on main: fetch the trained model from S3, build the Docker image and push it
+# to Amazon ECR. AWS access uses GitHub OIDC (no stored keys); the role and bucket come from
+# repository variables set up by infra/bootstrap.sh.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # to request the OIDC token
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+  ECR_REPOSITORY: smartfeed-ai
+
+jobs:
+  image:
+    if: >-
+      vars.AWS_ROLE_ARN != '' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Sign in to AWS (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Fetch the trained model files
+        run: |
+          aws s3 sync "s3://${{ vars.MODEL_BUCKET }}/models/" models/ --only-show-errors
+          for f in feature_artifacts_mind_small.joblib lambdarank_mind_small_phase2.txt \
+                   topic_classifier_mind_small.joblib replay_mind_small.parquet; do
+            test -f "models/$f" || { echo "::error::models/$f missing from the S3 bucket"; exit 1; }
+          done
+          ls -la models/
+
+      - name: Sign in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, smoke-test and push
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          IMAGE="$REGISTRY/$ECR_REPOSITORY"
+          docker build -t "$IMAGE:${SHA::12}" -t "$IMAGE:latest" .
+          docker run -d --name sf -p 8000:8000 -e SMARTFEED_BLUESKY=0 "$IMAGE:latest"
+          for i in $(seq 1 60); do curl -sf localhost:8000/health && break; sleep 3; done
+          curl -sf localhost:8000/health || { docker logs sf; exit 1; }
+          docker rm -f sf
+          docker push "$IMAGE:${SHA::12}"
+          docker push "$IMAGE:latest"
+          echo "### Pushed \`$ECR_REPOSITORY:${SHA::12}\`" >> "$GITHUB_STEP_SUMMARY"
