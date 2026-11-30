@@ -6,10 +6,11 @@ learning-to-rank model, served by a FastAPI service on AWS, with a live interact
 Trained on [MIND](https://msnews.github.io), Microsoft's public dataset of real news-feed
 impressions and clicks (50,000 users in the small version).
 
-> Status: **Phase 5 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
+> Status: **Phase 6 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
 > model that beats every baseline on the held-out day, SHAP explanations, a FastAPI ranking
 > service whose features are tested to match training exactly, and a Streamlit dashboard that
-> ranks **live Bluesky posts** and replays real MIND traffic with live metrics.
+> ranks **live Bluesky posts** and replays real MIND traffic with live metrics, all runnable
+> with one `docker compose up`.
 
 ---
 
@@ -111,7 +112,8 @@ smartfeed-ai/
 │   └── 03_better_features_tuning_explanations.ipynb
 ├── reports/                   # metrics, ablation and SHAP summaries (JSON)
 ├── tests/                     # parsing, metrics vs MIND reference, leakage, serving parity, API
-├── .github/workflows/ci.yml   # lint, tests, end-to-end pipeline, notebooks, API smoke test
+├── Dockerfile, compose.yaml   # one image; API + dashboard services
+├── .github/workflows/ci.yml   # lint, tests, end-to-end pipeline, notebooks, API + Docker smoke tests
 ├── pyproject.toml
 └── Makefile
 ```
@@ -125,7 +127,7 @@ smartfeed-ai/
 | 3 | Entity + trending features, two-day validation, tuning, SHAP explanations | ✅ |
 | 4 | FastAPI ranking service with live popularity and explanations | ✅ |
 | 5 | Live feed layer + Streamlit dashboard | ✅ |
-| 6 | Docker + Docker Compose | ⏳ |
+| 6 | Docker + Docker Compose | ✅ |
 | 7 | CI/CD with GitHub Actions (AWS via OIDC, no stored keys) | ⏳ |
 | 8 | AWS deployment (ECR, ECS Fargate, S3, CloudWatch) with cost controls | ⏳ |
 | 9 | Monitoring, documentation, demo | ⏳ |
@@ -260,4 +262,30 @@ relies on, and live API latency.
 
 `SMARTFEED_BLUESKY=0` turns the stream off. The dashboard only calls the API
 (`SMARTFEED_API_URL`), so it can be hosted separately from it.
+
+
+
+## Phase 6: Docker
+
+One image holds the code, its dependencies and the trained model files; Docker Compose runs it as
+two services, the ranking API and the dashboard.
+
+```bash
+docker compose up --build -d      # dashboard: http://localhost:8501 · API docs: http://localhost:8000/docs
+docker compose down
+```
+
+On macOS, double-click `start-docker.command` (Docker Desktop must be running).
+
+- **Small and safe:** `python:3.12-slim` base, only the files the service needs (`.dockerignore`
+  keeps data, notebooks and environments out), and the app runs as a non-root user.
+- **Fast rebuilds:** dependencies are installed in their own layer, so changing the code doesn't
+  reinstall them.
+- **Health-checked:** the dashboard starts only once the API reports healthy, and both restart
+  automatically if they stop.
+- **Tested in CI:** every push builds the image, starts it with the synthetic sample model, and
+  checks `/health` and `/rank`.
+
+The model files are copied into the image for now; in the AWS deployment (Phase 8) they will be
+loaded from S3 so the image stays the same across model updates.
 

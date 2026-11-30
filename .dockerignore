@@ -1,0 +1,12 @@
+# Only what the image needs; everything else (data, notebooks, venv) stays out.
+*
+!pyproject.toml
+!README.md
+!src/
+!dashboard/
+!.streamlit/
+!models/
+!reports/
+models/*_old*
+**/__pycache__
+**/*.egg-info

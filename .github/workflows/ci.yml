@@ -60,3 +60,18 @@ jobs:
           at = AppTest.from_file('dashboard/app.py', default_timeout=60).run()
           assert not at.exception, at.exception
           print('dashboard OK:', [t.label for t in at.tabs])"
+      - name: Docker image smoke test (synthetic data)
+        if: matrix.python-version == '3.12'
+        run: |
+          docker build -t smartfeed-ai:ci .
+          docker run -d --name sf -p 8100:8000 \
+            -e SMARTFEED_ARTIFACTS=models/feature_artifacts_sample.joblib \
+            -e SMARTFEED_MODEL=models/lambdarank_sample_phase2.txt \
+            -e SMARTFEED_REPORT=reports/phase2_sample.json \
+            -e SMARTFEED_DATASET=sample -e SMARTFEED_BLUESKY=0 smartfeed-ai:ci
+          for i in $(seq 1 60); do curl -sf localhost:8100/health && break; sleep 2; done
+          curl -sf localhost:8100/health || { docker logs sf; exit 1; }
+          curl -sf -X POST localhost:8100/rank -H 'Content-Type: application/json' \
+            -d '{"candidates": ["N100010", "N100020", "N100030"]}'
+          docker run --rm smartfeed-ai:ci python -c "import streamlit, plotly, websockets"
+          docker images smartfeed-ai:ci

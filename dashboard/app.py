@@ -19,6 +19,7 @@ import requests
 import streamlit as st
 
 API = os.environ.get("SMARTFEED_API_URL", "http://localhost:8000").rstrip("/")
+PUBLIC_API = os.environ.get("SMARTFEED_PUBLIC_API_URL", API).rstrip("/")  # link shown to viewers
 AUTHOR = os.environ.get("SMARTFEED_AUTHOR", "Godknows Unula")
 REPO = os.environ.get("SMARTFEED_REPO", "https://github.com/Ugoddy/smartfeed-ai")
 
@@ -884,7 +885,7 @@ with tab_model:
             fig.update_xaxes(tickformat=".0%", range=[0, imp["share"].max() * 1.18])
             st.plotly_chart(fig, config=CHART, width="stretch")
     with st.container(key="panel_api"):
-        section("API", f"Live at {esc(API)} · interactive docs at /docs")
+        section("API", f"Live at {esc(PUBLIC_API)} · interactive docs at /docs")
         reqs = metrics.get("requests") or {}
         st.markdown(
             f'<div class="kv"><span>POST /rank: rank candidates for a user, with reasons</span>'

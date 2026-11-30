@@ -1,0 +1,34 @@
+# SmartFeed AI: ranking API + dashboard.
+#   docker compose up --build -d     then open http://localhost:8501
+#   docker compose down              to stop
+services:
+  api:
+    build: .
+    image: smartfeed-ai:latest
+    ports:
+      - "8000:8000"
+    environment:
+      SMARTFEED_BLUESKY: ${SMARTFEED_BLUESKY:-1}
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    image: smartfeed-ai:latest
+    command: ["streamlit", "run", "dashboard/app.py",
+              "--server.port", "8501", "--server.address", "0.0.0.0"]
+    environment:
+      SMARTFEED_API_URL: http://api:8000
+      SMARTFEED_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped

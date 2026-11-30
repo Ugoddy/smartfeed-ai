@@ -1,4 +1,4 @@
-.PHONY: install data sample process features train serve live dashboard demo test lint format eda
+.PHONY: install data sample process features train serve live dashboard demo docker-up docker-down test lint format eda
 
 install:
 	pip install -e ".[notebook,api,live,dashboard,dev]"
@@ -29,6 +29,12 @@ dashboard:       ## Streamlit dashboard (needs the API running)
 
 demo:            ## API + dashboard together
 	./start-demo.command
+
+docker-up:       ## API + dashboard in Docker (http://localhost:8501)
+	docker compose up --build -d
+
+docker-down:
+	docker compose down
 
 test:
 	pytest
