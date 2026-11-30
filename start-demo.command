@@ -3,7 +3,7 @@
 # dashboard, which opens in Chrome. Close this window (or press Ctrl+C) to stop both.
 cd ~/Documents/smartfeed-ai || exit 1
 source .venv/bin/activate
-python -c "import fastapi, uvicorn, websockets, streamlit, plotly" 2>/dev/null \
+python -c "import fastapi, uvicorn, websockets, streamlit, plotly, better_profanity" 2>/dev/null \
   || { echo "First run: installing the dashboard libraries (a few minutes)..."; pip install -e ".[api,live,dashboard]"; }
 # first run only: build anything missing
 [ -f models/feature_artifacts_mind_small.joblib ] || python -m smartfeed.features.build

@@ -32,6 +32,7 @@ api = [
 ]
 live = [
     "websockets>=13",
+    "better-profanity>=0.7",
 ]
 dashboard = [
     "streamlit>=1.50",

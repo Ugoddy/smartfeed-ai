@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import time
 
@@ -141,6 +142,9 @@ def test_consumer_keeps_news_posts_and_counts_likes(service) -> None:
     stats = store.stats()
     assert stats["posts_kept"] == 1 and stats["likes_on_kept_posts"] == 1
     assert consumer.handle(v1_post("k3", createdAt="2024-01-01T00:00:00Z")) == "old_post"
+    swear = "The council meeting about the transport budget was run by total dipshits tonight"
+    if importlib.util.find_spec("better_profanity"):
+        assert consumer.handle(v1_post("k4", text=swear)) == "profanity"
     assert stats["rejected"] == {"not_news_like": 1}
     assert store.posts[uri].likes == 1
     assert service.article(uri)["clicks"] == 1

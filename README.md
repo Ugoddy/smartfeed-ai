@@ -233,8 +233,9 @@ markets, entertainment, lifestyle, news, or a brand-new visitor) and the model r
 hour of posts for them, with the top reasons for each position.
 
 - Filters, in order: replies, non-English, self-labelled content (e.g. adult), a blocked-word
-  list, fewer than 8 words, backfilled posts older than an hour, and topic-classifier confidence
-  below 0.5. The dashboard shows how many posts each filter removed.
+  list, fewer than 8 words, backfilled posts older than an hour, topic-classifier confidence
+  below 0.5, and a profanity check (`better-profanity`, which also catches spellings like
+  "sh1t"). The dashboard shows how many posts each filter removed.
 - The topic classifier (TF-IDF + logistic regression, trained on 65k MIND articles) gets the
   category right for **76%** of held-out articles (majority class: 31%), and **85%** when it is
   confident (≥ 0.5), which is 79% of articles.

@@ -123,6 +123,7 @@ FILTER_LABELS = {
     "too_short": "Too short",
     "old_post": "Backfilled",
     "not_news_like": "Not news-like",
+    "profanity": "Profanity",
     "kept": "Kept for ranking",
 }
 
@@ -396,7 +397,6 @@ if health is None:
 
 info = get("/model") or {}
 stats0 = get("/live/stats") or {}
-lat0 = (get("/metrics") or {}).get("rank_latency_ms", {})
 live_on = bool(stats0.get("connected"))
 st.markdown(
     f"""
@@ -409,7 +409,7 @@ st.markdown(
     <span class="pill"><span class="dot{"" if live_on else " off"}"></span>
       Bluesky stream <b>{"live" if live_on else "offline"}</b></span>
     <span class="pill">Model <b>{info.get("trees", "–")} trees · {len(info.get("features", []))} features</b></span>
-    <span class="pill">Latency p50 <b>{lat0.get("p50") or "–"} ms</b></span>
+    <span class="pill">Posts ranked <b>{stats0.get("posts_kept", 0):,}</b></span>
     <span class="pill">API <b>v{esc(health.get("version", "?"))}</b></span>
   </div>
 </div>

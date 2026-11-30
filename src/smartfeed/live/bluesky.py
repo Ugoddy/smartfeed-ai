@@ -11,8 +11,10 @@ Honest caveats, also shown in the dashboard:
 * Bluesky gives no impression data, so each like is fed to the model as a click
 
 Filters, in order: original posts only (no replies), English, no self-applied content labels
-(e.g. adult content), no blocked words, at least ``MIN_WORDS`` words, and topic-classifier
-confidence of at least ``threshold`` (casual chatter scores low and is dropped).
+(e.g. adult content), no blocked words, at least ``MIN_WORDS`` words, not backfilled,
+topic-classifier confidence of at least ``threshold`` (casual chatter scores low and is
+dropped), and finally a profanity check (``better_profanity``, ~900 words and their
+obfuscated spellings), so the public demo stays clean.
 """
 
 from __future__ import annotations
@@ -68,6 +70,42 @@ BLOCKED_WORDS = {
     "kys",
 }
 _WORD_RE = re.compile(r"[a-z']+")
+_PROFANITY = None
+# insults and slurs missing from better_profanity's list
+EXTRA_PROFANITY = [
+    "dipshit",
+    "dumbass",
+    "jackass",
+    "bollocks",
+    "wanker",
+    "twat",
+    "scumbag",
+    "rapist",
+    "paedo",
+    "pedo",
+    "libtard",
+    "retarded",
+]
+
+
+def is_profane(text: str) -> bool:
+    """True if the text contains profanity (only the blocklist applies without the package)."""
+    global _PROFANITY
+    if _PROFANITY is None:
+        try:
+            from better_profanity import profanity
+
+            profanity.load_censor_words()
+            profanity.add_censor_words(EXTRA_PROFANITY)
+            _PROFANITY = profanity
+        except ImportError:
+            _PROFANITY = False
+            log.warning("better_profanity not installed: only the blocklist is applied")
+    if not _PROFANITY:
+        return False
+    # the word list has no plurals: also check each word without a trailing "s"
+    singulars = [w[:-1] for w in _WORD_RE.findall(text.lower()) if len(w) > 3 and w.endswith("s")]
+    return bool(_PROFANITY.contains_profanity(" ".join([text, *singulars])))
 
 
 @dataclass
@@ -289,6 +327,8 @@ class BlueskyConsumer:
             pred = self.classifier.predict([text])[0]
             if pred.confidence < self.threshold:
                 reason = "not_news_like"
+            elif is_profane(text):  # last: the slowest check, on few posts
+                reason = "profanity"
         if reason is not None:
             st.rejected[reason] += 1
             return reason
