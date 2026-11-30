@@ -6,7 +6,7 @@ learning-to-rank model, served by a FastAPI service on AWS, with a live interact
 Trained on [MIND](https://msnews.github.io), Microsoft's public dataset of real news-feed
 impressions and clicks (50,000 users in the small version).
 
-> Status: **Phase 6 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
+> Status: **Phase 7 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
 > model that beats every baseline on the held-out day, SHAP explanations, a FastAPI ranking
 > service whose features are tested to match training exactly, and a Streamlit dashboard that
 > ranks **live Bluesky posts** and replays real MIND traffic with live metrics, all runnable
@@ -113,6 +113,7 @@ smartfeed-ai/
 ├── reports/                   # metrics, ablation and SHAP summaries (JSON)
 ├── tests/                     # parsing, metrics vs MIND reference, leakage, serving parity, API
 ├── Dockerfile, compose.yaml   # one image; API + dashboard services
+├── infra/bootstrap.sh         # one-time AWS setup: budget, ECR, model bucket, OIDC role
 ├── .github/workflows/ci.yml   # lint, tests, end-to-end pipeline, notebooks, API + Docker smoke tests
 ├── pyproject.toml
 └── Makefile
@@ -128,7 +129,7 @@ smartfeed-ai/
 | 4 | FastAPI ranking service with live popularity and explanations | ✅ |
 | 5 | Live feed layer + Streamlit dashboard | ✅ |
 | 6 | Docker + Docker Compose | ✅ |
-| 7 | CI/CD with GitHub Actions (AWS via OIDC, no stored keys) | ⏳ |
+| 7 | CI/CD with GitHub Actions (AWS via OIDC, no stored keys) | ✅ |
 | 8 | AWS deployment (ECR, ECS Fargate, S3, CloudWatch) with cost controls | ⏳ |
 | 9 | Monitoring, documentation, demo | ⏳ |
 
@@ -289,4 +290,28 @@ On macOS, double-click `start-docker.command` (Docker Desktop must be running).
 
 The model files are copied into the image for now; in the AWS deployment (Phase 8) they will be
 loaded from S3 so the image stays the same across model updates.
+
+## Phase 7: CI/CD to AWS
+
+```
+push to main ──► CI (lint, tests, pipeline, notebooks, API + Docker smoke tests)
+                   │ passes
+                   ▼
+                 Build and push: sign in to AWS with OIDC ─► fetch model from S3
+                                 ─► build image ─► start it, check /health ─► push to ECR
+```
+
+- **No stored keys.** GitHub proves who it is to AWS with a short-lived OIDC token. The IAM
+  role trusts only this repository's `main` branch and can only push to one ECR repository and
+  read one S3 bucket.
+- **The model stays out of git.** MIND's licence doesn't allow redistributing the data, so the
+  trained model files live in a private S3 bucket and are fetched at build time.
+- **Nothing broken gets pushed.** The image is only built after CI passes, and only pushed after
+  the built image has started and answered `/health` with the real model.
+- **Cost guard.** A monthly budget emails at 80% of $13 (about £10) and when the forecast goes
+  over. ECR keeps only the last 3 images.
+
+One-time setup, in AWS CloudShell: `bash infra/bootstrap.sh you@example.com`, then add the
+printed `AWS_REGION`, `AWS_ROLE_ARN` and `MODEL_BUCKET` as GitHub repository variables and
+upload the model files to `s3://<bucket>/models/`.
 

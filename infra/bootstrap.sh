@@ -3,7 +3,7 @@
 #
 #   bash infra/bootstrap.sh you@example.com
 #
-# Creates, in eu-west-2 (London):
+# Creates, in eu-north-1 (Stockholm; set AWS_REGION to change):
 #   * a monthly cost budget that emails you at 80% (actual) and 100% (forecast)
 #   * an ECR repository for the Docker image (scan on push, keeps the last 3 images)
 #   * a private S3 bucket for the trained model files (they are not in git: MIND licence)
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 EMAIL="${1:?usage: bash infra/bootstrap.sh you@example.com}"
-REGION="${AWS_REGION:-eu-west-2}"
+REGION="${AWS_REGION:-eu-north-1}"
 GITHUB_REPO="${GITHUB_REPO:-Ugoddy/smartfeed-ai}"
 BUDGET_USD="${BUDGET_USD:-13}"     # about £10
 REPO_NAME=smartfeed-ai
@@ -115,6 +115,7 @@ aws iam put-role-policy --role-name "$ROLE_NAME" --policy-name smartfeed-ci \
 
 ROLE_ARN=$(aws iam get-role --role-name "$ROLE_NAME" --query Role.Arn --output text)
 printf '\n== Done. Add these as GitHub repository variables (Settings > Secrets and variables > Actions > Variables):\n'
+echo "AWS_REGION=${REGION}"
 echo "AWS_ROLE_ARN=${ROLE_ARN}"
 echo "MODEL_BUCKET=${BUCKET}"
 echo "Then upload the model files to s3://${BUCKET}/models/"
