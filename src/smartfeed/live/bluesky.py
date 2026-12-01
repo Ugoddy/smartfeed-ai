@@ -11,7 +11,8 @@ Honest caveats, also shown in the dashboard:
 * Bluesky gives no impression data, so each like is fed to the model as a click
 
 Filters, in order: original posts only (no replies), English, no self-applied content labels
-(e.g. adult content), no blocked words, at least ``MIN_WORDS`` words, not backfilled,
+(e.g. adult content), no blocked words, not an advert (``spam_score``), at least
+``MIN_WORDS`` words, not backfilled,
 topic-classifier confidence of at least ``threshold`` (casual chatter scores low and is
 dropped), and finally a profanity check (``better_profanity``, ~900 words and their
 obfuscated spellings), so the public demo stays clean.
@@ -71,6 +72,44 @@ BLOCKED_WORDS = {
 }
 _WORD_RE = re.compile(r"[a-z']+")
 _PROFANITY = None
+
+# Adverts and spam. Strong signals count 2, weak ones 1; a post scoring 2+ is dropped. A price
+# alone is weak, so news like "oil jumps to $85" stays.
+SPAM_STRONG = re.compile(
+    r"\b(stitched|replica|wholesale|buy now|shop now|order now|free shipping|promo code|"
+    r"discount code|coupon|use code|link in (my )?bio|dm (me )?for|giveaway|airdrop|"
+    r"limited offer|limited time|for sale|in stock|add to cart|\d{1,2}\s?% off)\b"
+)
+SPAM_WEAK = re.compile(r"([$£€]\s?\d|\b(sale|deal|cheap|discount|shop|store|order|merch)\b)")
+SHOP_DOMAINS = (
+    "etsy.",
+    "ebay.",
+    "amazon.",
+    "amzn.",
+    "aliexpress.",
+    "temu.",
+    "shopify",
+    "redbubble.",
+    "teespring.",
+    "gumroad.",
+    "dhgate.",
+)
+
+
+def spam_score(record: dict) -> int:
+    """How advert-like a post is (text phrases plus links to shop sites)."""
+    text = record.get("text", "").lower()
+    score = 2 * len(SPAM_STRONG.findall(text)) + min(len(SPAM_WEAK.findall(text)), 2)
+    links = [text]
+    for facet in record.get("facets") or []:
+        links += [str(f.get("uri", "")) for f in facet.get("features") or []]
+    embed = record.get("embed") or {}
+    links.append(str((embed.get("external") or {}).get("uri", "")).lower())
+    if any(d in link.lower() for link in links for d in SHOP_DOMAINS):
+        score += 2
+    return score
+
+
 # insults and slurs missing from better_profanity's list
 EXTRA_PROFANITY = [
     "dipshit",
@@ -188,6 +227,8 @@ def rule_filter(record: dict) -> str | None:
     words = _WORD_RE.findall(text)
     if any(w in BLOCKED_WORDS for w in words) or any(" " in b and b in text for b in BLOCKED_WORDS):
         return "blocked_word"
+    if spam_score(record) >= 2:
+        return "spam"
     if len(words) < MIN_WORDS:
         return "too_short"
     return None

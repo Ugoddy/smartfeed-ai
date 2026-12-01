@@ -1,0 +1,47 @@
+name: Uptime check
+
+# Every hour, from outside AWS: is the live site answering, is the model loaded and is the
+# Bluesky stream connected? A failure turns this run red and GitHub emails you.
+# Skipped while the server is deliberately stopped.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  check:
+    if: vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
+
+      - name: Check the live site
+        run: |
+          read -r STATE IP <<< "$(aws ec2 describe-instances \
+            --filters Name=tag:Name,Values=smartfeed-ai \
+            Name=instance-state-name,Values=pending,running,stopping,stopped \
+            --query 'Reservations[0].Instances[0].[State.Name, PublicIpAddress]' --output text)"
+          if [ "$STATE" != running ]; then
+            echo "Server is $STATE: nothing to check." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          fail() { echo "::error::$1"; echo "### ❌ $1" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          HEALTH=$(curl -sf -m 20 --retry 3 --retry-delay 10 "http://$IP:8000/health") \
+            || fail "API not answering at http://$IP:8000/health"
+          echo "$HEALTH" | jq -e '.status == "ok"' >/dev/null || fail "API unhealthy: $HEALTH"
+          curl -sf -m 20 --retry 3 --retry-delay 10 -o /dev/null "http://$IP/" \
+            || fail "Dashboard not answering at http://$IP/"
+          STATS=$(curl -sf -m 20 "http://$IP:8000/live/stats") || fail "Live stats not answering"
+          echo "$STATS" | jq -e '.connected == true' >/dev/null \
+            || fail "Bluesky stream disconnected: $(echo "$STATS" | jq -r .last_error)"
+          {
+            echo "### ✅ SmartFeed is up: http://$IP"
+            echo "$STATS" | jq -r '"Posts kept: \(.posts_kept) (\(.kept_per_minute)/min), likes: \(.likes_on_kept_posts), uptime: \(.uptime_seconds / 3600 | floor) h"'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

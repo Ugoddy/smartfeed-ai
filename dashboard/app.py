@@ -120,6 +120,7 @@ FILTER_LABELS = {
     "not_english": "Not English",
     "content_label": "Content-labelled",
     "blocked_word": "Blocked words",
+    "spam": "Ads & spam",
     "too_short": "Too short",
     "old_post": "Backfilled",
     "not_news_like": "Not news-like",

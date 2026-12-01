@@ -225,3 +225,27 @@ def test_live_and_replay_endpoints(built, service, monkeypatch, tmp_path) -> Non
             time.sleep(0.05)
         assert s["feeds_replayed"] == 40 and s["cumulative"]["model"]["auc"] > 0
         assert len(c.get("/replay/recent", params={"n": 3}).json()) == 3
+
+
+@pytest.mark.parametrize(
+    ("text", "is_spam"),
+    [
+        ("Steelers 7 Ben Roethlisberger Red Men's Stitched NFL Elite QB Practice Jersey", True),
+        ("Huge Black Friday deal: 40% off all hoodies, use code SAVE40 at checkout today", True),
+        ("New vintage dresses in stock now, shop the collection at our store, link in bio", True),
+        ("Oil prices jump to $85 a barrel after OPEC signals further production cuts", False),
+        ("The council approved a £2m budget for new cycle lanes after a long debate", False),
+        ("Black Friday sales fell 3% in the UK this year as shoppers cut back on spending", False),
+    ],
+)
+def test_spam_filter_drops_adverts_not_news(text, is_spam) -> None:
+    assert (rule_filter({"text": text, "langs": ["en"]}) == "spam") is is_spam
+
+
+def test_spam_filter_catches_shop_links() -> None:
+    record = {
+        "text": NEWS_TEXT,
+        "langs": ["en"],
+        "embed": {"external": {"uri": "https://www.etsy.com/listing/123"}},
+    }
+    assert rule_filter(record) == "spam"
