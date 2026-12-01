@@ -71,6 +71,13 @@ else
 fi
 
 step "IAM role ${ROLE_NAME} (only ${GITHUB_REPO}, main branch)"
+# GitHub's OIDC subject can be the classic "repo:owner/name:..." or the immutable form with
+# numeric IDs, "repo:owner@<owner_id>/name@<repo_id>:...". Trust both, for main only.
+IDS=$(curl -fsSL "https://api.github.com/repos/${GITHUB_REPO}" |
+  python3 -c "import json, sys; r = json.load(sys.stdin); print(r['owner']['id'], r['id'])")
+read -r OWNER_ID REPO_ID <<< "$IDS"
+SUB_CLASSIC="repo:${GITHUB_REPO}:ref:refs/heads/main"
+SUB_IMMUTABLE="repo:${GITHUB_REPO%%/*}@${OWNER_ID}/${GITHUB_REPO#*/}@${REPO_ID}:ref:refs/heads/main"
 cat > /tmp/trust.json <<EOF
 {
   "Version": "2012-10-17",
@@ -81,7 +88,7 @@ cat > /tmp/trust.json <<EOF
     "Condition": {
       "StringEquals": {
         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-        "token.actions.githubusercontent.com:sub": "repo:${GITHUB_REPO}:ref:refs/heads/main"
+        "token.actions.githubusercontent.com:sub": ["${SUB_IMMUTABLE}", "${SUB_CLASSIC}"]
       }
     }
   }]
