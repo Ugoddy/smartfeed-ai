@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smartfeed"
-version = "0.5.0"
+version = "1.0.0"
 description = "SmartFeed AI: an end-to-end news feed ranking system built on the Microsoft MIND dataset."
 readme = "README.md"
 requires-python = ">=3.10"

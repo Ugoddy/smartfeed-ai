@@ -29,11 +29,11 @@ from smartfeed.serving.service import RankingService
 NEWS_TEXT = "The city council approved the new transport budget after a long debate on Tuesday"
 
 
-def v1_post(rkey="3abc", text=NEWS_TEXT, **record):
+def v1_post(rkey="3abc", text=NEWS_TEXT, did="did:plc:alice", **record):
     record.setdefault("createdAt", pd.Timestamp.now("UTC").isoformat())
     return json.dumps(
         {
-            "did": "did:plc:alice",
+            "did": did,
             "time_us": 1_732_800_000_000_000,
             "kind": "commit",
             "commit": {
@@ -208,6 +208,7 @@ def test_live_and_replay_endpoints(built, service, monkeypatch, tmp_path) -> Non
                 v1_post(
                     f"p{k}",
                     text=f"{NEWS_TEXT} number {k}",
+                    did=f"did:plc:p{k}",
                     createdAt=pd.Timestamp.now("UTC").isoformat(),
                 )
             )
@@ -231,6 +232,14 @@ def test_live_and_replay_endpoints(built, service, monkeypatch, tmp_path) -> Non
     ("text", "is_spam"),
     [
         ("Steelers 7 Ben Roethlisberger Red Men's Stitched NFL Elite QB Practice Jersey", True),
+        (
+            "Men's Steelers 30 James Conner Black 2018 Limited NFL Jersey SportsJersey Jersey",
+            True,
+        ),
+        (
+            "Arsenal unveil the new home jersey for the men's team ahead of next season's opener",
+            False,
+        ),
         ("Huge Black Friday deal: 40% off all hoodies, use code SAVE40 at checkout today", True),
         ("New vintage dresses in stock now, shop the collection at our store, link in bio", True),
         ("Oil prices jump to $85 a barrel after OPEC signals further production cuts", False),
@@ -249,3 +258,11 @@ def test_spam_filter_catches_shop_links() -> None:
         "embed": {"external": {"uri": "https://www.etsy.com/listing/123"}},
     }
     assert rule_filter(record) == "spam"
+
+
+def test_author_flood_limit(service) -> None:
+    consumer = BlueskyConsumer(service, FakeClassifier(), LiveStore())
+    results = []
+    for k in range(5):  # same author (v1_post uses one DID), five news posts in a row
+        results.append(consumer.handle(v1_post(f"f{k}", text=f"{NEWS_TEXT} update {k}")))
+    assert results == ["kept"] * 3 + ["spam"] * 2

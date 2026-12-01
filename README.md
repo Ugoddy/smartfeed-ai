@@ -6,11 +6,17 @@ learning-to-rank model, served by a FastAPI service on AWS, with a live interact
 Trained on [MIND](https://msnews.github.io), Microsoft's public dataset of real news-feed
 impressions and clicks (50,000 users in the small version).
 
-> Status: **Phase 8 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
-> model that beats every baseline on the held-out day, SHAP explanations, a FastAPI ranking
-> service whose features are tested to match training exactly, and a Streamlit dashboard that
-> ranks **live Bluesky posts** and replays real MIND traffic with live metrics, all runnable
-> with one `docker compose up`.
+**Live demo:** [dashboard](http://13.49.130.47) · [API docs](http://13.49.130.47:8000/docs)
+(it may be switched off between demos to save cost).
+
+![SmartFeed dashboard ranking live Bluesky posts](docs/images/live-feed.png)
+
+| | |
+|---|---|
+| **Result** | On a full held-out day of real traffic (73,152 feeds), the model reaches nDCG@10 **0.447** vs **0.347** for "most popular": **+29%**, AUC 0.699 vs 0.568 |
+| **Serving** | FastAPI, about 70 ms to rank and explain a feed; online features tested to match training exactly |
+| **Live** | Ranks the public Bluesky firehose in real time: ~3,500 posts/min scanned, filtered for language, spam and profanity |
+| **Engineering** | 49 tests, CI on every push, Docker, keyless CI/CD to AWS (OIDC), EC2 with continuous deployment, alarms and hourly uptime checks |
 
 ---
 
@@ -20,15 +26,26 @@ Every feed (news, social or video) has to decide, out of thousands of candidates
 items to show first. That decision is a ranking problem: the model is judged on whether the
 items a user actually engages with appear near the top of *their* feed, not on overall accuracy.
 
-## Architecture (target)
+## Architecture
 
-```
-MIND impressions ──► notebooks (EDA, features, training) ──► LightGBM LambdaRank model
-                                                                   │
-                         live feed source ──► FastAPI ranking service (/rank, /health, /metrics)
-                                                   │  Docker · GitHub Actions · AWS ECR/ECS
-                                                   ▼
-                                    Streamlit dashboard (live feed, analytics, model insights)
+```mermaid
+flowchart LR
+  subgraph Offline
+    MIND[MIND impressions<br/>and clicks] --> NB[Notebooks:<br/>EDA, features] --> TRAIN[LightGBM<br/>LambdaRank]
+  end
+  subgraph AWS[AWS, Stockholm]
+    S3[(S3: model files)] --> IMG
+    IMG[ECR: Docker image] --> EC2
+    subgraph EC2[EC2 t3.small, Elastic IP]
+      API[FastAPI ranking API<br/>+ live features] --- DASH[Streamlit dashboard]
+    end
+    CW[CloudWatch alarms] -.-> EC2
+  end
+  TRAIN --> S3
+  BSKY[Bluesky Jetstream<br/>posts + likes] --> API
+  GH[GitHub Actions:<br/>CI, build, deploy, uptime] -- OIDC --> IMG
+  GH -- Systems Manager --> EC2
+  USER((Visitors)) --> DASH
 ```
 
 ## Quickstart
@@ -132,7 +149,7 @@ smartfeed-ai/
 | 6 | Docker + Docker Compose | ✅ |
 | 7 | CI/CD with GitHub Actions (AWS via OIDC, no stored keys) | ✅ |
 | 8 | AWS deployment (ECR, S3, EC2 + Elastic IP, Systems Manager) with cost controls | ✅ |
-| 9 | Monitoring, documentation, demo | ⏳ |
+| 9 | Monitoring, documentation, demo | ✅ |
 
 ## Phase 1 findings (MIND-small)
 
@@ -336,4 +353,34 @@ GitHub ──(OIDC)──► ECR image ──► EC2 t3.small (Stockholm, fixed 
   throttle but never surprise-bill.
 
 One-time setup, after Phase 7: `bash infra/deploy_ec2.sh` in AWS CloudShell.
+
+## Phase 9: monitoring and hardening
+
+![Model performance tab: the MIND replay, model vs most popular, hour by hour](docs/images/model-performance.png)
+
+- **Alarms** ([`infra/monitoring.sh`](infra/monitoring.sh)): if AWS hardware fails the server is
+  recovered automatically; if it stops responding it is rebooted; low CPU credits send an email.
+- **Uptime check** ([`uptime.yml`](.github/workflows/uptime.yml)): every hour, from outside AWS,
+  GitHub checks the API, the dashboard and that the Bluesky stream is connected, and emails on
+  failure. It skips the check while the server is deliberately stopped.
+- **Spam filter:** the first public run ranked a counterfeit-jersey advert first for "Sports fan".
+  Posts are now scored on advert phrases ("stitched", "% off", "promo code"...), product-listing
+  patterns and links to shop sites (a price alone isn't enough, so news like "oil jumps to $85"
+  stays), and each account can have at most 3 posts kept per hour, which stops bots that post
+  the same advert in endless variations.
+- **Performance:** the server's CPU sat at its 20% baseline with its credits spent. Profiling the
+  live stream at realistic rates (50 posts and 800 likes a second) showed two hot spots:
+
+  | Step | Before | After |
+  |---|---|---|
+  | Profanity check, per post | 76 ms (library compares every word variant) | microseconds (set lookup, same word list) |
+  | Topic classifier, per post | 18 ms (scikit-learn copied the 26 MB weights each call) | 0.4 ms (weights laid out once, same probabilities to 1e-7) |
+  | Whole live stream | 78% of a CPU core | **12%** of a CPU core |
+
+## What I'd do next
+
+- Retrain on data that allows commercial use (MIND is licensed for non-commercial research only).
+- A/B test the ranker against "most popular" on real traffic instead of a replay.
+- Add a two-tower or transformer text encoder for cold-start articles, and compare against the
+  current TF-IDF/SVD features under the same time-aware protocol.
 

@@ -80,6 +80,14 @@ SPAM_STRONG = re.compile(
     r"discount code|coupon|use code|link in (my )?bio|dm (me )?for|giveaway|airdrop|"
     r"limited offer|limited time|for sale|in stock|add to cart|\d{1,2}\s?% off)\b"
 )
+PRODUCT = r"(jersey|hoodie|t-?shirt|sneakers?|trainers|jacket|sweatshirt)"
+SPAM_LISTING = re.compile(
+    rf"\b{PRODUCT}\b.*\b{PRODUCT}\b|[a-z]{PRODUCT}\b"
+)  # repeated / glued tags
+SPAM_PRODUCT = re.compile(rf"\b(men'?s|women'?s|youth|kids'?|unisex)\b[^.]{{0,80}}\b{PRODUCT}\b")
+MAX_POSTS_PER_AUTHOR_HOUR = (
+    3  # advert bots repeat themselves; real accounts rarely post 4 news items an hour
+)
 SPAM_WEAK = re.compile(r"([$£€]\s?\d|\b(sale|deal|cheap|discount|shop|store|order|merch)\b)")
 SHOP_DOMAINS = (
     "etsy.",
@@ -100,6 +108,7 @@ def spam_score(record: dict) -> int:
     """How advert-like a post is (text phrases plus links to shop sites)."""
     text = record.get("text", "").lower()
     score = 2 * len(SPAM_STRONG.findall(text)) + min(len(SPAM_WEAK.findall(text)), 2)
+    score += 2 * bool(SPAM_LISTING.search(text)) + bool(SPAM_PRODUCT.search(text))
     links = [text]
     for facet in record.get("facets") or []:
         links += [str(f.get("uri", "")) for f in facet.get("features") or []]
@@ -364,6 +373,7 @@ class BlueskyConsumer:
         self.endpoints = endpoints or ENDPOINTS
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._author_kept: dict[str, deque] = {}  # author -> times their posts were kept
 
     # ------------------------------------------------------------ processing
     def handle(self, raw) -> str:
@@ -393,6 +403,8 @@ class BlueskyConsumer:
                 reason = "not_news_like"
             elif is_profane(text):  # last: the slowest check, on few posts
                 reason = "profanity"
+        if reason is None and self._author_flooding(ev.did):
+            reason = "spam"
         if reason is not None:
             st.rejected[reason] += 1
             return reason
@@ -413,6 +425,17 @@ class BlueskyConsumer:
         )
         st.counts["posts_kept"] += 1
         return "kept"
+
+    def _author_flooding(self, did: str) -> bool:
+        """True if this author already had MAX_POSTS_PER_AUTHOR_HOUR posts kept in the last hour."""
+        now = time.time()
+        if len(self._author_kept) > 50_000:  # forget authors quiet for an hour
+            self._author_kept = {a: q for a, q in self._author_kept.items() if now - q[-1] < 3600}
+        q = self._author_kept.setdefault(did, deque(maxlen=MAX_POSTS_PER_AUTHOR_HOUR))
+        if len(q) == MAX_POSTS_PER_AUTHOR_HOUR and now - q[0] < 3600:
+            return True
+        q.append(now)
+        return False
 
     # ------------------------------------------------------------ connection
     async def _run(self) -> None:
