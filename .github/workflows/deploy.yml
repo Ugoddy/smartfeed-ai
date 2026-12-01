@@ -1,8 +1,9 @@
-name: Build and push image
+name: Build, push and deploy
 
-# After CI passes on main: fetch the trained model from S3, build the Docker image and push it
-# to Amazon ECR. AWS access uses GitHub OIDC (no stored keys); the role and bucket come from
-# repository variables set up by infra/bootstrap.sh.
+# After CI passes on main: fetch the trained model from S3, build the Docker image, check it
+# starts, push it to Amazon ECR, then (if the server is running) roll it out with a Systems
+# Manager command. AWS access uses GitHub OIDC (no stored keys); the role and bucket come from
+# repository variables set up by infra/bootstrap.sh and infra/deploy_ec2.sh.
 on:
   workflow_run:
     workflows: [CI]
@@ -29,12 +30,12 @@ jobs:
       (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Sign in to AWS (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -66,3 +67,30 @@ jobs:
           docker push "$IMAGE:${SHA::12}"
           docker push "$IMAGE:latest"
           echo "### Pushed \`$ECR_REPOSITORY:${SHA::12}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy to the server (if it's running)
+        run: |
+          ID=$(aws ec2 describe-instances \
+            --filters Name=tag:Name,Values=smartfeed-ai Name=instance-state-name,Values=running \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+          if [ -z "$ID" ]; then
+            echo "Server not running: image pushed, deploy skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          CMD=$(aws ssm send-command --instance-ids "$ID" --document-name AWS-RunShellScript \
+            --comment "deploy ${GITHUB_SHA::12}" --parameters commands=/usr/local/bin/smartfeed-update \
+            --query Command.CommandId --output text)
+          for i in $(seq 1 120); do   # up to 10 minutes
+            sleep 5
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD" --instance-id "$ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in Pending|InProgress|Delayed) continue ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$CMD" --instance-id "$ID" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text | tail -20
+          echo "Deploy status: $STATUS"
+          test "$STATUS" = Success
+          IP=$(aws ec2 describe-instances --instance-ids "$ID" \
+            --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+          echo "### Deployed: http://$IP" >> "$GITHUB_STEP_SUMMARY"
+

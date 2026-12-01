@@ -6,7 +6,7 @@ learning-to-rank model, served by a FastAPI service on AWS, with a live interact
 Trained on [MIND](https://msnews.github.io), Microsoft's public dataset of real news-feed
 impressions and clicks (50,000 users in the small version).
 
-> Status: **Phase 7 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
+> Status: **Phase 8 of 9 complete**: data pipeline, leak-free features, a LightGBM LambdaRank
 > model that beats every baseline on the held-out day, SHAP explanations, a FastAPI ranking
 > service whose features are tested to match training exactly, and a Streamlit dashboard that
 > ranks **live Bluesky posts** and replays real MIND traffic with live metrics, all runnable
@@ -114,6 +114,7 @@ smartfeed-ai/
 ├── tests/                     # parsing, metrics vs MIND reference, leakage, serving parity, API
 ├── Dockerfile, compose.yaml   # one image; API + dashboard services
 ├── infra/bootstrap.sh         # one-time AWS setup: budget, ECR, model bucket, OIDC role
+├── infra/deploy_ec2.sh        # one-time server setup: EC2 + Elastic IP, deploy permissions
 ├── .github/workflows/ci.yml   # lint, tests, end-to-end pipeline, notebooks, API + Docker smoke tests
 ├── pyproject.toml
 └── Makefile
@@ -130,7 +131,7 @@ smartfeed-ai/
 | 5 | Live feed layer + Streamlit dashboard | ✅ |
 | 6 | Docker + Docker Compose | ✅ |
 | 7 | CI/CD with GitHub Actions (AWS via OIDC, no stored keys) | ✅ |
-| 8 | AWS deployment (ECR, ECS Fargate, S3, CloudWatch) with cost controls | ⏳ |
+| 8 | AWS deployment (ECR, S3, EC2 + Elastic IP, Systems Manager) with cost controls | ✅ |
 | 9 | Monitoring, documentation, demo | ⏳ |
 
 ## Phase 1 findings (MIND-small)
@@ -314,4 +315,25 @@ push to main ──► CI (lint, tests, pipeline, notebooks, API + Docker smoke 
 One-time setup, in AWS CloudShell: `bash infra/bootstrap.sh you@example.com`, then add the
 printed `AWS_REGION`, `AWS_ROLE_ARN` and `MODEL_BUCKET` as GitHub repository variables and
 upload the model files to `s3://<bucket>/models/`.
+
+## Phase 8: running on AWS
+
+```
+GitHub ──(OIDC)──► ECR image ──► EC2 t3.small (Stockholm, fixed Elastic IP)
+                                   ├─ api        :8000  FastAPI + live Bluesky stream
+                                   └─ dashboard  :80    Streamlit
+```
+
+- **One small server.** A `t3.small` (2 GB) runs the same image as two containers, exactly as
+  `docker compose` does locally. A fixed Elastic IP keeps the link stable across restarts.
+- **Continuous deployment.** After CI passes and the new image is pushed, the workflow tells the
+  server (through AWS Systems Manager, so no SSH keys or open SSH port) to pull it and restart.
+  If the server is stopped, the image is still pushed and the next start picks it up.
+- **One-click on/off.** *Actions → Server → Run workflow* starts, stops or reports on the server.
+  Running costs about $0.025 an hour; stopped, only the disk and address (about $5 a month).
+- **Locked down.** Only ports 80 and 8000 are open; the instance role can only pull images and
+  talk to Systems Manager; IMDSv2 only; encrypted disk; "standard" CPU credits so a busy day can
+  throttle but never surprise-bill.
+
+One-time setup, after Phase 7: `bash infra/deploy_ec2.sh` in AWS CloudShell.
 

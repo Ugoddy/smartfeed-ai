@@ -1,0 +1,51 @@
+name: Server
+
+# One click to start, stop or check the SmartFeed server on AWS.
+# Actions tab > Server > Run workflow > choose an action.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [status, start, stop]
+        default: status
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  server:
+    if: vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
+
+      - name: ${{ inputs.action }}
+        env:
+          ACTION: ${{ inputs.action }}
+        run: |
+          ID=$(aws ec2 describe-instances --filters Name=tag:Name,Values=smartfeed-ai \
+            Name=instance-state-name,Values=pending,running,stopping,stopped \
+            --query 'Reservations[0].Instances[0].InstanceId' --output text)
+          [ "$ID" != "None" ] || { echo "::error::No SmartFeed server: run infra/deploy_ec2.sh"; exit 1; }
+          case "$ACTION" in
+            start) aws ec2 start-instances --instance-ids "$ID" >/dev/null
+                   aws ec2 wait instance-running --instance-ids "$ID" ;;
+            stop)  aws ec2 stop-instances --instance-ids "$ID" >/dev/null
+                   aws ec2 wait instance-stopped --instance-ids "$ID" ;;
+          esac
+          read -r STATE IP <<< "$(aws ec2 describe-instances --instance-ids "$ID" \
+            --query 'Reservations[0].Instances[0].[State.Name, PublicIpAddress]' --output text)"
+          {
+            echo "### SmartFeed server: $STATE"
+            if [ "$STATE" = running ]; then
+              echo "Dashboard: http://$IP (ready about 2 minutes after a start)"
+              echo ""
+              echo "API docs: http://$IP:8000/docs"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
