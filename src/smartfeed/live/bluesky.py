@@ -127,24 +127,47 @@ EXTRA_PROFANITY = [
 ]
 
 
+_LEET = str.maketrans("013457@$!", "oieastasi")
+
+
+def _load_profanity() -> tuple[frozenset, tuple]:
+    """better-profanity's word list (~900 entries) plus our extras: single words and phrases."""
+    words: list[str] = []
+    try:
+        from importlib.resources import files
+
+        words = files("better_profanity").joinpath("profanity_wordlist.txt").read_text().split("\n")
+    except (ImportError, FileNotFoundError, ModuleNotFoundError):
+        log.warning("better-profanity not installed: only the built-in lists are applied")
+    words = [w.strip().lower() for w in words + EXTRA_PROFANITY if w.strip()]
+    return frozenset(w for w in words if " " not in w), tuple(w for w in words if " " in w)
+
+
 def is_profane(text: str) -> bool:
-    """True if the text contains profanity (only the blocklist applies without the package)."""
+    """True if the text contains profanity, including spellings like "sh1t", "f*ck" and plurals.
+
+    A set lookup per word (microseconds), instead of better-profanity's own matcher, which
+    compares every variant of every word and took ~76 ms a post: most of the server's CPU.
+    """
     global _PROFANITY
     if _PROFANITY is None:
-        try:
-            from better_profanity import profanity
-
-            profanity.load_censor_words()
-            profanity.add_censor_words(EXTRA_PROFANITY)
-            _PROFANITY = profanity
-        except ImportError:
-            _PROFANITY = False
-            log.warning("better_profanity not installed: only the blocklist is applied")
-    if not _PROFANITY:
-        return False
-    # the word list has no plurals: also check each word without a trailing "s"
-    singulars = [w[:-1] for w in _WORD_RE.findall(text.lower()) if len(w) > 3 and w.endswith("s")]
-    return bool(_PROFANITY.contains_profanity(" ".join([text, *singulars])))
+        _PROFANITY = _load_profanity()
+    single, phrases = _PROFANITY
+    tokens = re.findall(r"[a-z0-9@$!*']+", text.lower())
+    for tok in tokens:
+        tok = tok.strip("'!")
+        variants = {tok, tok.translate(_LEET)}
+        if "*" in tok:
+            variants |= {tok.replace("*", v) for v in "aeiou"}
+        for v in list(variants):
+            if len(v) > 3 and v.endswith("s") and not v.endswith("ss"):
+                variants.add(v[:-1])
+            if len(v) > 4 and v.endswith("es"):
+                variants.add(v[:-2])
+        if variants & single:
+            return True
+    joined = " " + " ".join(tokens) + " "
+    return any(f" {p} " in joined for p in phrases)
 
 
 @dataclass
